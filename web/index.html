@@ -55,6 +55,12 @@
     button:hover { border-color: var(--border); }
     button.active { border-color: var(--accent); color: var(--accent); }
     button.rec { color: var(--rec); border-color: var(--rec); }
+    #tabs { display: flex; gap: 2px; padding: 2px; border: 1px solid var(--border); border-radius: 11px; }
+    #tabs button { min-height: 36px; padding: 6px 12px; }
+    select[hidden] { display: none; }
+    #flash { position: fixed; inset: 0; background: #fff; opacity: 0; pointer-events: none; }
+    #flash.on { animation: flash .35s ease-out; }
+    @keyframes flash { from { opacity: .7; } to { opacity: 0; } }
     .sep { width: 1px; align-self: stretch; background: var(--border); margin: 4px 2px; }
 
     #help {
@@ -92,19 +98,23 @@
   <video id="video" playsinline muted></video>
 
   <div id="bar" class="panel hidden">
+    <nav id="tabs" aria-label="Mode"></nav>
     <select id="effect" aria-label="Effet"></select>
     <div id="fx-controls"></div>
     <span class="sep"></span>
     <button id="btn-help" title="Aide (?)">?</button>
     <button id="btn-flip" title="Caméra avant / arrière">⟲</button>
+    <button id="btn-photo" title="Photo (P)">◉</button>
     <button id="btn-rec" title="Enregistrer">●</button>
   </div>
+  <div id="flash"></div>
 
   <div id="help" class="panel hidden"></div>
 
   <div id="start">
     <h1>Cam Effects</h1>
-    <p>Effets webcam en temps réel : Blob Art, Chakra, Multi-Clone, Ninjutsu, Shape Control.
+    <p>Effets webcam en temps réel : Blob Art, Chakra, Multi-Clone, Ninjutsu, Shape Control —
+       et un chat qui réagit à tes têtes, tes gestes et tes jutsus.
        Tout tourne dans ton navigateur, rien n'est envoyé.</p>
     <button id="btn-start" disabled>Chargement…</button>
     <a class="alt" href="video.html">ou applique les effets à une vidéo →</a>

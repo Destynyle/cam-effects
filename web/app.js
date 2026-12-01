@@ -14,12 +14,18 @@
  *   onKey(key)        touche clavier
  *   useHands          false = pas besoin des mains pour l'instant
  *   ready             promesse optionnelle : ressources chargées (attendue au rendu vidéo)
+ * Effets à panneau (panel: true, modes chat) : le canvas contient la caméra
+ * (0,0,W,H) + un panneau carré à droite (paysage) ou en dessous (portrait) ;
+ * f.panel = { x, y, w, h }. needs.face → f.face (visage + blendshapes).
  * Optionnel sur l'effet : variants [{ id, label, params }] — versions proposées
  * au rendu vidéo (video.html) ; `params` arrive dans env.params de create().
  */
 
-import { EFFECTS } from "./effects/index.js";
-import { models, ensureModel, detectHands, segment } from "./mediapipe.js";
+import { TABS } from "./effects/index.js";
+import { models, ensureModel, detectHands, detectFace, segment } from "./mediapipe.js";
+
+const ALL = TABS.flatMap((t) => t.effects);
+const tabOf = (def) => TABS.find((t) => t.effects.includes(def));
 
 const REF_W = 640;   // les tailles des effets sont pensées pour 640px
 
@@ -41,7 +47,10 @@ const params = new URLSearchParams(location.search);
 const state = {
   facing: "user",
   stream: null,
-  def: EFFECTS.find((e) => e.id === params.get("effect")) || EFFECTS[0],
+  def: ALL.find((e) => e.id === params.get("effect")) || ALL[0],
+  lastByTab: {},      // dernier effet choisi par onglet
+  W: 0, H: 0,         // taille de la caméra (hors panneau)
+  panel: null,        // { x, y, w, h } en mode chat
   fx: null,
   lastTime: -1,
   seg: null,
@@ -57,18 +66,39 @@ function setStatus(msg) { $("#status").textContent = msg || ""; }
 // ══════════════════════════════════════════════════════════════════════════════
 
 function env() {
-  const W = out.width, H = out.height;
+  const { W, H } = state;
   return { W, H, u: Math.max(W, H) / REF_W, params, refreshControls: syncControls, setStatus };
+}
+
+// taille du canvas : caméra seule, ou caméra + panneau carré (côté ou dessous)
+function layout() {
+  if (state.recorder) return;   // pas de changement de taille pendant un enregistrement
+  const { W, H } = state;
+  let cw = W, ch = H, panel = null;
+  if (state.def.panel) {
+    if (innerWidth >= innerHeight) { panel = { x: W, y: 0, w: H, h: H }; cw = W + H; }
+    else                           { panel = { x: 0, y: H, w: W, h: W }; ch = H + W; }
+  }
+  state.panel = panel;
+  if (out.width !== cw || out.height !== ch) { out.width = cw; out.height = ch; }
 }
 
 function startEffect(def) {
   state.def = def;
+  const tab = tabOf(def);
+  state.lastByTab[tab.id] = def;
+  layout();
   state.fx = def.create(env());
   state.seg = null;
   if (def.needs?.hands) ensureModel("hands", setStatus).catch(() => {});
   if (def.needs?.segmenter) ensureModel("segmenter", setStatus).catch(() => {});
+  if (def.needs?.face) ensureModel("face", setStatus).catch(() => {});
 
-  $("#effect").value = def.id;
+  // onglets + liste d'effets de l'onglet (cachée s'il n'y en a qu'un)
+  $("#tabs").querySelectorAll("button").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab.id));
+  select.replaceChildren(...tab.effects.map((e) => new Option(e.label, e.id)));
+  select.hidden = tab.effects.length < 2;
+  select.value = def.id;
   const url = new URL(location.href);
   url.searchParams.set("effect", def.id);
   if (params.get("effect") !== def.id) url.searchParams.delete("mode");
@@ -126,8 +156,8 @@ async function startCamera() {
   await video.play();
 
   const W = video.videoWidth, H = video.videoHeight;
-  out.width = frameCanvas.width = W;
-  out.height = frameCanvas.height = H;
+  state.W = frameCanvas.width = W;
+  state.H = frameCanvas.height = H;
   state.lastTime = -1;
   startEffect(state.def);   // la résolution a pu changer : on recrée l'effet
 }
@@ -137,7 +167,7 @@ function tick() {
   if (!state.fx || video.readyState < 2 || video.currentTime === state.lastTime) return;
   state.lastTime = video.currentTime;
 
-  const W = out.width, H = out.height;
+  const { W, H } = state;
   const now = performance.now();
   const def = state.def, fx = state.fx;
 
@@ -149,9 +179,10 @@ function tick() {
   let hands = null;
   if (def.needs?.hands && fx.useHands !== false && models.hands) hands = detectHands(frameCanvas);
   if (def.needs?.segmenter && models.segmenter) state.seg = segment(frameCanvas, state.seg);
+  const face = def.needs?.face && models.face ? detectFace(frameCanvas) : null;
 
   ctx.save();
-  fx.frame({ ctx, source: frameCanvas, W, H, u: Math.max(W, H) / REF_W, now, hands, seg: state.seg });
+  fx.frame({ ctx, source: frameCanvas, W, H, u: Math.max(W, H) / REF_W, now, hands, seg: state.seg, face, panel: state.panel });
   ctx.restore();
 }
 
@@ -178,6 +209,7 @@ function toggleRecording() {
     state.recorder = null;
     btn.classList.remove("rec");
     btn.textContent = "●";
+    layout();   // l'orientation a pu changer pendant l'enregistrement
   };
   rec.start(1000);
   state.recorder = rec;
@@ -186,14 +218,41 @@ function toggleRecording() {
 }
 
 
+function takePhoto() {
+  out.toBlob((blob) => {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `${state.def.id}_${Date.now()}.png`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  }, "image/png");
+  const flash = $("#flash");
+  flash.classList.remove("on");
+  void flash.offsetWidth;   // relance l'animation
+  flash.classList.add("on");
+}
+
+
 // ══════════════════════════════════════════════════════════════════════════════
 // UI
 // ══════════════════════════════════════════════════════════════════════════════
 
 const select = $("#effect");
-for (const e of EFFECTS) select.add(new Option(e.label, e.id));
-select.value = state.def.id;
-select.addEventListener("change", () => startEffect(EFFECTS.find((e) => e.id === select.value)));
+select.addEventListener("change", () => startEffect(ALL.find((e) => e.id === select.value)));
+
+for (const tab of TABS) {
+  const b = document.createElement("button");
+  b.textContent = tab.label;
+  b.dataset.tab = tab.id;
+  b.addEventListener("click", () => {
+    if (tabOf(state.def) === tab) return;
+    startEffect(state.lastByTab[tab.id] || tab.effects[0]);
+  });
+  $("#tabs").append(b);
+}
+
+// rotation du téléphone : panneau à côté ↔ dessous
+addEventListener("resize", () => { if (state.fx && state.def.panel) layout(); });
 
 $("#btn-start").addEventListener("click", async () => {
   $("#btn-start").disabled = true;
@@ -214,6 +273,7 @@ $("#btn-flip").addEventListener("click", async () => {
   try { await startCamera(); } catch (e) { setStatus(`caméra : ${e.message}`); }
 });
 $("#btn-rec").addEventListener("click", toggleRecording);
+$("#btn-photo").addEventListener("click", takePhoto);
 $("#btn-help").addEventListener("click", () => showHelp($("#help").classList.contains("hidden")));
 
 // tap sur l'image (mobile) ou touche H : masquer / afficher la barre
@@ -223,6 +283,7 @@ addEventListener("keydown", (e) => {
   if (e.target.tagName === "SELECT") return;
   if (e.key === "h") { $("#bar").classList.toggle("hidden"); return; }
   if (e.key === "?") { $("#btn-help").click(); return; }
+  if (e.key === "p") { takePhoto(); return; }
   state.fx?.onKey?.(e.key);
   syncControls();
 });

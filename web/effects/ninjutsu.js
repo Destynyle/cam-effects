@@ -10,7 +10,7 @@ import { HAND_CONNECTIONS, rgb, sans, circle, rand, randInt } from "./common.js"
 const KNN_URL = new URL("../models/signs_knn", import.meta.url).href;
 
 // ── Combos (vraies séquences Naruto) ─────────────────────────────────────────
-const JUTSU_COMBOS = [
+export const JUTSU_COMBOS = [
   [["Snake", "Ram", "Monkey", "Boar", "Horse", "Tiger"], "Katon : Goukakyuu no Jutsu"],
   [["Ram", "Boar", "Ox", "Dog", "Snake"],                "Kage Bunshin no Jutsu"],
   [["Ox", "Hare", "Monkey"],                             "Chidori"],
@@ -268,6 +268,8 @@ export default {
 
     return {
       ready,
+      get jutsu() { return st.active; },   // jutsu en cours (lu par cat_ninjutsu)
+      get combo() { return st.combo; },
       frame({ ctx, source, W, H, u, now, hands }) {
         ctx.drawImage(source, 0, 0);
         const t = now / 1000;

@@ -11,9 +11,13 @@ const SEG_MODEL  =
   "https://storage.googleapis.com/mediapipe-models/" +
   "image_segmenter/selfie_segmenter/float16/latest/selfie_segmenter.tflite";
 
+const FACE_MODEL =
+  "https://storage.googleapis.com/mediapipe-models/" +
+  "face_landmarker/face_landmarker/float16/1/face_landmarker.task";
+
 const SEG_SIZE = 256;   // plus grand côté de l'image envoyée au segmenteur
 
-export const models = { hands: null, segmenter: null };
+export const models = { hands: null, segmenter: null, face: null };
 const loading = {};
 
 let visionPromise = null;
@@ -49,29 +53,49 @@ async function createWithFallback(Task, fileset, options) {
   }
 }
 
-// charge un modèle ("hands" | "segmenter") ; onStatus reçoit les messages d'état
+const LABELS = { hands: "modèle main", segmenter: "modèle silhouette", face: "modèle visage" };
+
+function createModel(kind, { HandLandmarker, ImageSegmenter, FaceLandmarker, fileset }) {
+  switch (kind) {
+    case "hands":
+      return createWithFallback(HandLandmarker, fileset, {
+        baseOptions: { modelAssetPath: HAND_MODEL },
+        runningMode: "VIDEO",
+        numHands: 2,
+        minHandDetectionConfidence: 0.5,
+        minHandPresenceConfidence: 0.5,
+        minTrackingConfidence: 0.5,
+      });
+    case "segmenter":
+      return createWithFallback(ImageSegmenter, fileset, {
+        baseOptions: { modelAssetPath: SEG_MODEL },
+        runningMode: "VIDEO",
+        outputConfidenceMasks: true,
+        outputCategoryMask: false,
+      });
+    case "face":
+      return createWithFallback(FaceLandmarker, fileset, {
+        baseOptions: { modelAssetPath: FACE_MODEL },
+        runningMode: "VIDEO",
+        numFaces: 1,
+        outputFaceBlendshapes: true,
+        minFaceDetectionConfidence: 0.5,
+        minFacePresenceConfidence: 0.5,
+        minTrackingConfidence: 0.5,
+      });
+    default:
+      return Promise.reject(new Error(`modèle inconnu : ${kind}`));
+  }
+}
+
+// charge un modèle ("hands" | "segmenter" | "face") ; onStatus reçoit les messages d'état
 export function ensureModel(kind, onStatus = () => {}) {
   if (models[kind]) return Promise.resolve(models[kind]);
   if (loading[kind]) return loading[kind];
-  const label = kind === "hands" ? "modèle main" : "modèle silhouette";
+  const label = LABELS[kind] ?? kind;
   onStatus(`chargement du ${label}…`);
   loading[kind] = loadVision()
-    .then(({ HandLandmarker, ImageSegmenter, fileset }) =>
-      kind === "hands"
-        ? createWithFallback(HandLandmarker, fileset, {
-            baseOptions: { modelAssetPath: HAND_MODEL },
-            runningMode: "VIDEO",
-            numHands: 2,
-            minHandDetectionConfidence: 0.5,
-            minHandPresenceConfidence: 0.5,
-            minTrackingConfidence: 0.5,
-          })
-        : createWithFallback(ImageSegmenter, fileset, {
-            baseOptions: { modelAssetPath: SEG_MODEL },
-            runningMode: "VIDEO",
-            outputConfidenceMasks: true,
-            outputCategoryMask: false,
-          }))
+    .then((vision) => createModel(kind, vision))
     .then((m) => { models[kind] = m; onStatus(""); return m; })
     .catch((e) => { console.error(e); onStatus(`${label} indisponible`); loading[kind] = null; throw e; });
   return loading[kind];
@@ -94,6 +118,17 @@ export function detectHands(canvas) {
     px: lm.map((p) => ({ x: p.x * W, y: p.y * H })), // pixels
     handed: handed[i]?.[0]?.categoryName ?? null,
   }));
+}
+
+// visage → { lm, px, blend: { jawOpen: 0.8, … } } ou null
+export function detectFace(canvas) {
+  const res = models.face.detectForVideo(canvas, timestamp());
+  const lm = res.faceLandmarks?.[0];
+  if (!lm) return null;
+  const W = canvas.width, H = canvas.height;
+  const blend = {};
+  for (const c of res.faceBlendshapes?.[0]?.categories ?? []) blend[c.categoryName] = c.score;
+  return { lm, px: lm.map((p) => ({ x: p.x * W, y: p.y * H })), blend };
 }
 
 // segmentation de personne → { mask: Float32Array, w, h } (réutilise `prev` si possible)

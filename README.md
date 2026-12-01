@@ -39,6 +39,10 @@ Sélecteur d'effet dans la barre du bas, `?` pour l'aide, ⟲ caméra avant/arri
 - **Vidéo** (`web/video.html`) : dépose un fichier, coche les effets / variantes, chaque version est
   rendue image par image (son d'origine gardé) et téléchargeable en MP4 — tout en local (Mediabunny + WebCodecs)
 - Local : `python -m http.server 8000` puis http://localhost:8000/web/
+- **Onglets** : Effets (les 5 effets) · **Memes** (un chat réagit à tes expressions et gestes) ·
+  **Ninjutsu** (un chat apparaît quand un jutsu est réussi). Les modes chat affichent cam | chat
+  côte à côte (empilés en portrait) ; ● vidéo et ◉ photo (touche `P`) capturent le montage.
+  Images dans `web/cats/` (voir `web/cats/README.md`), visage via MediaPipe FaceLandmarker (blendshapes).
 - Différence : `multi_clone` web utilise la segmentation de personne → pas de calibration du fond
 
 ---

@@ -1,0 +1,275 @@
+/*
+ * Memes chat — expressions du visage + gestes → image de chat
+ * ────────────────────────────────────────────────────────────
+ * Visage : blendshapes MediaPipe (52 scores 0-1 : jawOpen, mouthSmileLeft…).
+ * Mains  : doigts tendus / pliés, position par rapport au visage.
+ * Les règles sont testées dans l'ordre de MEMES : la première vraie gagne.
+ * Seuls les états qui ont une image dans web/cats/cats.json sont actifs ;
+ * aucun état actif → panneau vide.
+ */
+
+import { HAND_CONNECTIONS, sans, mono, circle } from "./common.js";
+import { createCatPanel } from "../cats.js";
+
+// ── Seuils (à régler en live avec le bouton "debug") ─────────────────────────
+const T = {
+  scream: 0.55,        // jawOpen
+  shockedJaw: 0.25,    // jawOpen + sourcils levés
+  browsUp: 0.45,       // browInnerUp / browOuterUp
+  browsDown: 0.45,     // browDown
+  smile: 0.55,         // mouthSmile (moyenne G/D)
+  laughJaw: 0.25,      // sourire + bouche ouverte
+  frown: 0.35,         // mouthFrown
+  pucker: 0.6,         // mouthPucker (bisou)
+  puff: 0.45,          // cheekPuff
+  blink: 0.55,         // eyeBlink : œil fermé
+  open: 0.3,           // eyeBlink : œil ouvert (clin d'œil)
+  sideEye: 0.55,       // eyeLookIn / eyeLookOut
+  tiltDeg: 18,         // inclinaison de la tête
+  yaw: 0.12,           // tête tournée sur le côté (décalage du nez / écart des yeux)
+  sneer: 0.35,         // noseSneer (nez plissé, dégoût)
+  upperLip: 0.45,      // mouthUpperUp (lèvre du haut relevée)
+  press: 0.45,         // mouthPress / mouthRollLower (lèvres pincées)
+  sleepMs: 700,        // yeux fermés depuis …
+};
+const STABLE_FRAMES = 4;   // un état doit gagner N images de suite pour s'afficher
+const FACE_MEMORY_MS = 500; // le visage masqué par une main reste connu un instant
+
+// ── Géométrie ────────────────────────────────────────────────────────────────
+const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+const avg = (pts) => ({ x: pts.reduce((s, p) => s + p.x, 0) / pts.length, y: pts.reduce((s, p) => s + p.y, 0) / pts.length });
+
+function handInfo({ px }) {
+  const palm = dist(px[0], px[9]) || 1;
+  const center = avg([0, 5, 9, 13, 17].map((i) => px[i]));
+  // doigt tendu : bout plus loin du poignet que l'articulation du milieu
+  const ext = (tip, pip) => dist(px[0], px[tip]) > dist(px[0], px[pip]) * 1.12;
+  const thumb = dist(px[4], px[5]) > palm * 0.55 &&
+                dist(px[2], px[4]) > 0.8 * (dist(px[2], px[3]) + dist(px[3], px[4]));
+  const fingers = [thumb, ext(8, 6), ext(12, 10), ext(16, 14), ext(20, 18)];
+  const others = [5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20].map((i) => px[i].y);
+  return {
+    px, palm, center, fingers,
+    count: fingers.filter(Boolean).length,
+    thumbUp:   thumb && px[4].y < Math.min(...others) - palm * 0.15,
+    thumbDown: thumb && px[4].y > Math.max(...others) + palm * 0.15,
+  };
+}
+
+function faceInfo(face) {
+  const { px, blend: b } = face;
+  const xs = px.map((p) => p.x), ys = px.map((p) => p.y);
+  const box = { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) };
+  const eyeR = px[33], eyeL = px[263];
+  return {
+    ...face,
+    box,
+    w: box.x1 - box.x0,
+    h: box.y1 - box.y0,
+    cx: (box.x0 + box.x1) / 2,
+    eyeY: (eyeR.y + eyeL.y) / 2,
+    mouth: avg([px[13], px[14]]),
+    chin: px[152],
+    roll: Math.atan2(eyeL.y - eyeR.y, eyeL.x - eyeR.x) * 180 / Math.PI,
+    // 0 = face caméra ; le nez se décale vers le côté où la tête tourne
+    yaw: (px[1].x - (eyeR.x + eyeL.x) / 2) / (dist(eyeR, eyeL) || 1),
+    b: new Proxy(b, { get: (o, k) => o[k] ?? 0 }),
+  };
+}
+
+const pair = (b, name) => (b[`${name}Left`] + b[`${name}Right`]) / 2;
+
+// ── États (ordre = priorité) ─────────────────────────────────────────────────
+// test(c) : c = { face, hands, now, eyesClosedSince }
+const MEMES = [
+  // deux mains jointes, doigts vers le haut
+  { id: "pray",       label: "Pitié",             test: ({ hands }) => hands.length === 2 && (() => {
+      const [a, b] = hands, palm = (a.palm + b.palm) / 2;
+      return dist(a.center, b.center) < palm * 1.3 && dist(a.px[12], b.px[12]) < palm * 0.8 &&
+             a.px[12].y < a.px[0].y && b.px[12].y < b.px[0].y;
+    })() },
+
+  // mains + visage
+  { id: "facepalm",   label: "Facepalm",          test: ({ face, hands }) => face && hands.some((h) =>
+      Math.abs(h.center.x - face.cx) < face.w * 0.5 && Math.abs(h.center.y - face.eyeY) < face.h * 0.3) },
+  { id: "hands_head", label: "Mains sur la tête", test: ({ face, hands }) => face && hands.length === 2 && hands.every((h) =>
+      h.center.y < face.eyeY - face.h * 0.25 && Math.abs(h.center.x - face.cx) < face.w * 1.4) },
+  { id: "oops",       label: "Main sur la bouche", test: ({ face, hands }) => face && hands.some((h) =>
+      dist(h.center, face.mouth) < face.w * 0.45 || [8, 12].some((i) => dist(h.px[i], face.mouth) < face.w * 0.2)) },
+  { id: "thinking",   label: "Réflexion",         test: ({ face, hands }) => face && hands.some((h) =>
+      [4, 8].some((i) => dist(h.px[i], face.chin) < face.w * 0.3) && h.center.y > face.mouth.y) },
+  { id: "hands_up",   label: "Youpi",             test: ({ face, hands }) => face && hands.length === 2 && hands.every((h) =>
+      h.center.y < face.box.y0 && h.count >= 4) },
+
+  // gestes seuls
+  { id: "thumbs_up",   label: "Pouce levé",  test: ({ hands }) => hands.some((h) => h.thumbUp && h.count === 1) },
+  { id: "thumbs_down", label: "Pouce baissé", test: ({ hands }) => hands.some((h) => h.thumbDown && h.count === 1) },
+  { id: "pointing",    label: "Akshually",   test: ({ hands }) => hands.some((h) =>
+      h.fingers[1] && !h.fingers[2] && !h.fingers[3] && !h.fingers[4] && h.px[8].y < h.px[5].y - h.palm * 0.5) },
+  { id: "peace",       label: "Peace",       test: ({ hands }) => hands.some((h) =>
+      h.fingers[1] && h.fingers[2] && !h.fingers[3] && !h.fingers[4]) },
+  { id: "hi",          label: "Coucou",      test: ({ hands }) => hands.some((h) => h.count === 5) },
+
+  // visage seul
+  { id: "scream",   label: "AAAAH",            test: ({ face }) => face && face.b.jawOpen > T.scream },
+  { id: "laugh",    label: "MDR",              test: ({ face }) => face && pair(face.b, "mouthSmile") > T.smile && face.b.jawOpen > T.laughJaw },
+  { id: "shocked",  label: "Choqué",           test: ({ face }) => face && face.b.jawOpen > T.shockedJaw &&
+      (face.b.browInnerUp > T.browsUp || pair(face.b, "browOuterUp") > T.browsUp) },
+  { id: "eww",      label: "Beurk",            test: ({ face }) => face &&
+      (pair(face.b, "noseSneer") > T.sneer || pair(face.b, "mouthUpperUp") > T.upperLip) },
+  { id: "kiss",     label: "Bisou",            test: ({ face }) => face && face.b.mouthPucker > T.pucker },
+  { id: "puff",     label: "Joues gonflées",   test: ({ face }) => face && face.b.cheekPuff > T.puff },
+  { id: "wink",     label: "Clin d'œil",       test: ({ face }) => face && (
+      (face.b.eyeBlinkLeft > T.blink && face.b.eyeBlinkRight < T.open) ||
+      (face.b.eyeBlinkRight > T.blink && face.b.eyeBlinkLeft < T.open)) },
+  { id: "sleep",    label: "Dodo",             test: ({ face, now, eyesClosedSince }) => face && eyesClosedSince && now - eyesClosedSince > T.sleepMs },
+  { id: "side_eye", label: "Side eye",         test: ({ face }) => face && (
+      (face.b.eyeLookOutLeft > T.sideEye && face.b.eyeLookInRight > T.sideEye) ||
+      (face.b.eyeLookInLeft > T.sideEye && face.b.eyeLookOutRight > T.sideEye)) },
+  { id: "angry",    label: "Énervé",           test: ({ face }) => face && pair(face.b, "browDown") > T.browsDown },
+  { id: "hehe",     label: "Hehe",             test: ({ face }) => face && pair(face.b, "mouthSmile") > T.smile && Math.abs(face.yaw) > T.yaw },
+  { id: "smile",    label: "Sourire",          test: ({ face }) => face && pair(face.b, "mouthSmile") > T.smile },
+  { id: "sad",      label: "Bof",              test: ({ face }) => face && (pair(face.b, "mouthFrown") > T.frown ||
+      pair(face.b, "mouthPress") > T.press || face.b.mouthRollLower > T.press) },
+  { id: "huh",      label: "Huh ?",            test: ({ face }) => face &&
+      (face.b.browInnerUp > T.browsUp || pair(face.b, "browOuterUp") > T.browsUp) },
+  { id: "tilt",     label: "Tête penchée",     test: ({ face }) => face && Math.abs(face.roll) > T.tiltDeg },
+  { id: "neutral",  label: "Neutre",           test: ({ face }) => !!face },
+  { id: "nobody",   label: "Personne ?",       test: () => true },
+];
+
+export const MEME_IDS = MEMES.map((m) => m.id);
+const LABELS = Object.fromEntries(MEMES.map((m) => [m.id, m.label]));
+
+// blendshapes affichés en debug
+const DEBUG_KEYS = [
+  "jawOpen", "mouthSmileLeft", "mouthFrownLeft", "mouthPressLeft", "mouthRollLower",
+  "noseSneerLeft", "mouthUpperUpLeft", "mouthPucker", "cheekPuff",
+  "browInnerUp", "browOuterUpLeft", "browDownLeft", "eyeBlinkLeft", "eyeBlinkRight",
+  "eyeLookOutLeft", "eyeLookInLeft",
+];
+
+
+// ══════════════════════════════════════════════════════════════════════════════
+
+export default {
+  id: "cat_memes",
+  label: "Memes chat",
+  tab: "memes",
+  panel: true,
+  help: "Fais des têtes ou des gestes, le chat réagit.<br>" +
+        "Visage : bouche ouverte, sourire, sourcils, clin d'œil, yeux fermés, bisou, joues gonflées, tête penchée…<br>" +
+        "Mains : pouce, doigt levé, V, main ouverte, main sur la bouche, facepalm, mains sur la tête.<br>" +
+        "<b>debug</b> affiche les scores pour régler les seuils.",
+  needs: { hands: true, face: true },
+
+  create() {
+    const panel = createCatPanel();
+    panel.preload(MEME_IDS);
+
+    const st = {
+      debug: false, caption: true,
+      lastFace: null, lastFaceTime: 0, eyesClosedSince: 0,
+      candidate: null, streak: 0, shown: null,
+    };
+
+    // premier état vrai parmi ceux qui ont une image ; null = rien à afficher
+    function classify(face, hands, now) {
+      const c = { face, hands, now, eyesClosedSince: st.eyesClosedSince };
+      return MEMES.find((m) => panel.has(m.id) && m.test(c))?.id ?? null;
+    }
+
+    return {
+      controls: [
+        { id: "caption", label: "légende" },
+        { id: "debug", label: "debug" },
+      ],
+      onControl(id) { st[id] = !st[id]; },
+      isActive(id) { return st[id]; },
+      onKey(k) { if (k === "d") st.debug = !st.debug; },
+
+      frame({ ctx, source, u, now, hands: rawHands, face: rawFace, panel: rect }) {
+        ctx.drawImage(source, 0, 0);
+
+        // visage : on garde le dernier un instant (une main peut le masquer)
+        if (rawFace) { st.lastFace = faceInfo(rawFace); st.lastFaceTime = now; }
+        const face = rawFace ? st.lastFace : (now - st.lastFaceTime < FACE_MEMORY_MS ? st.lastFace : null);
+        const hands = (rawHands || []).map(handInfo);
+
+        const closed = rawFace && face.b.eyeBlinkLeft > T.blink && face.b.eyeBlinkRight > T.blink;
+        if (!closed) st.eyesClosedSince = 0;
+        else if (!st.eyesClosedSince) st.eyesClosedSince = now;
+
+        // lissage : l'état doit gagner plusieurs images de suite
+        const id = classify(face, hands, now);
+        if (id === st.candidate) st.streak++;
+        else { st.candidate = id; st.streak = 1; }
+        if (st.streak >= STABLE_FRAMES) st.shown = id;
+        panel.show(st.shown, now);
+
+        if (st.debug) drawDebug(ctx, face, hands, st.candidate, u);
+
+        panel.draw(ctx, rect, now, LABELS);
+        if (st.caption && st.shown) drawCaption(ctx, LABELS[st.shown], rect);
+      },
+    };
+  },
+};
+
+
+// ══════════════════════════════════════════════════════════════════════════════
+
+function drawCaption(ctx, text, { x, y, w, h }) {
+  const s = Math.min(w, h) / 400;
+  ctx.font = sans(30 * s, "800");
+  ctx.textAlign = "center";
+  ctx.lineJoin = "round";
+  ctx.lineWidth = 7 * s;
+  ctx.strokeStyle = "#000";
+  ctx.fillStyle = "#fff";
+  const ty = y + h - 24 * s;
+  ctx.strokeText(text.toUpperCase(), x + w / 2, ty);
+  ctx.fillText(text.toUpperCase(), x + w / 2, ty);
+  ctx.textAlign = "left";
+}
+
+function drawDebug(ctx, face, hands, candidate, u) {
+  ctx.lineWidth = u;
+  for (const h of hands) {
+    ctx.strokeStyle = "rgba(80,220,120,.8)";
+    ctx.beginPath();
+    for (const [s, e] of HAND_CONNECTIONS) { ctx.moveTo(h.px[s].x, h.px[s].y); ctx.lineTo(h.px[e].x, h.px[e].y); }
+    ctx.stroke();
+    ctx.fillStyle = "#50dc78";
+    ctx.font = mono(13 * u);
+    ctx.fillText(h.fingers.map((f) => (f ? "1" : "0")).join(""), h.center.x, h.center.y);
+  }
+
+  const x = 12 * u, bw = 110 * u;
+  let y = 20 * u;
+  ctx.font = mono(11 * u);
+  ctx.fillStyle = "rgba(0,0,0,.6)";
+  ctx.fillRect(x - 6 * u, y - 14 * u, bw + 150 * u, (DEBUG_KEYS.length + 2) * 15 * u + 8 * u);
+  ctx.fillStyle = "#50dc78";
+  ctx.fillText(`→ ${candidate ?? "rien"}`, x, y);
+  y += 15 * u;
+  if (!face) { ctx.fillStyle = "#aaa"; ctx.fillText("pas de visage", x, y); return; }
+
+  ctx.fillStyle = "#e6e6e6";
+  ctx.fillText(`roll ${face.roll.toFixed(0)}°  yaw ${face.yaw.toFixed(2)}`, x, y);
+  y += 15 * u;
+  for (const k of DEBUG_KEYS) {
+    const v = face.b[k];
+    ctx.fillStyle = "#333";
+    ctx.fillRect(x + 140 * u, y - 9 * u, bw, 9 * u);
+    ctx.fillStyle = v > 0.5 ? "#50dc78" : "#888";
+    ctx.fillRect(x + 140 * u, y - 9 * u, bw * v, 9 * u);
+    ctx.fillStyle = "#e6e6e6";
+    ctx.fillText(k, x, y);
+    y += 15 * u;
+  }
+  for (const i of [13, 14, 33, 263, 152]) {
+    ctx.fillStyle = "#ff0";
+    circle(ctx, face.px[i].x, face.px[i].y, 2.5 * u); ctx.fill();
+  }
+}
