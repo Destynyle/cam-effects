@@ -17,12 +17,13 @@
  * Effets à panneau (panel: true, modes chat) : le canvas contient la caméra
  * (0,0,W,H) + un panneau carré à droite (paysage) ou en dessous (portrait) ;
  * f.panel = { x, y, w, h }. needs.face → f.face (visage + blendshapes).
+ * needs.gestures → f.hands vient du GestureRecognizer (h.gesture en plus).
  * Optionnel sur l'effet : variants [{ id, label, params }] — versions proposées
  * au rendu vidéo (video.html) ; `params` arrive dans env.params de create().
  */
 
 import { TABS } from "./effects/index.js";
-import { models, ensureModel, detectHands, detectFace, segment } from "./mediapipe.js";
+import { models, ensureModel, detectHands, detectGestures, detectFace, segment } from "./mediapipe.js";
 
 const ALL = TABS.flatMap((t) => t.effects);
 const tabOf = (def) => TABS.find((t) => t.effects.includes(def));
@@ -93,6 +94,7 @@ function startEffect(def) {
   if (def.needs?.hands) ensureModel("hands", setStatus).catch(() => {});
   if (def.needs?.segmenter) ensureModel("segmenter", setStatus).catch(() => {});
   if (def.needs?.face) ensureModel("face", setStatus).catch(() => {});
+  if (def.needs?.gestures) ensureModel("gestures", setStatus).catch(() => {});
 
   // onglets + liste d'effets de l'onglet (cachée s'il n'y en a qu'un)
   $("#tabs").querySelectorAll("button").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab.id));
@@ -178,6 +180,7 @@ function tick() {
 
   let hands = null;
   if (def.needs?.hands && fx.useHands !== false && models.hands) hands = detectHands(frameCanvas);
+  if (def.needs?.gestures && models.gestures) hands = detectGestures(frameCanvas);
   if (def.needs?.segmenter && models.segmenter) state.seg = segment(frameCanvas, state.seg);
   const face = def.needs?.face && models.face ? detectFace(frameCanvas) : null;
 

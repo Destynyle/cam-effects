@@ -2,7 +2,7 @@
  * MediaPipe — chargé une fois, à la demande, partagé par le live et le rendu vidéo
  */
 
-const MP_VERSION = "0.10.14";
+const MP_VERSION = "1.2.3";
 const MP_URL     = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MP_VERSION}`;
 const HAND_MODEL =
   "https://storage.googleapis.com/mediapipe-models/" +
@@ -11,13 +11,16 @@ const SEG_MODEL  =
   "https://storage.googleapis.com/mediapipe-models/" +
   "image_segmenter/selfie_segmenter/float16/latest/selfie_segmenter.tflite";
 
+const GESTURE_MODEL =
+  "https://storage.googleapis.com/mediapipe-models/" +
+  "gesture_recognizer/gesture_recognizer/float16/1/gesture_recognizer.task";
 const FACE_MODEL =
   "https://storage.googleapis.com/mediapipe-models/" +
   "face_landmarker/face_landmarker/float16/1/face_landmarker.task";
 
 const SEG_SIZE = 256;   // plus grand côté de l'image envoyée au segmenteur
 
-export const models = { hands: null, segmenter: null, face: null };
+export const models = { hands: null, segmenter: null, face: null, gestures: null };
 const loading = {};
 
 let visionPromise = null;
@@ -53,13 +56,22 @@ async function createWithFallback(Task, fileset, options) {
   }
 }
 
-const LABELS = { hands: "modèle main", segmenter: "modèle silhouette", face: "modèle visage" };
+const LABELS = { hands: "modèle main", segmenter: "modèle silhouette", face: "modèle visage", gestures: "modèle gestes" };
 
-function createModel(kind, { HandLandmarker, ImageSegmenter, FaceLandmarker, fileset }) {
+function createModel(kind, { HandLandmarker, ImageSegmenter, FaceLandmarker, GestureRecognizer, fileset }) {
   switch (kind) {
     case "hands":
       return createWithFallback(HandLandmarker, fileset, {
         baseOptions: { modelAssetPath: HAND_MODEL },
+        runningMode: "VIDEO",
+        numHands: 2,
+        minHandDetectionConfidence: 0.5,
+        minHandPresenceConfidence: 0.5,
+        minTrackingConfidence: 0.5,
+      });
+    case "gestures":   // mains + geste reconnu (mêmes landmarks que "hands")
+      return createWithFallback(GestureRecognizer, fileset, {
+        baseOptions: { modelAssetPath: GESTURE_MODEL },
         runningMode: "VIDEO",
         numHands: 2,
         minHandDetectionConfidence: 0.5,
@@ -88,7 +100,7 @@ function createModel(kind, { HandLandmarker, ImageSegmenter, FaceLandmarker, fil
   }
 }
 
-// charge un modèle ("hands" | "segmenter" | "face") ; onStatus reçoit les messages d'état
+// charge un modèle ("hands" | "gestures" | "segmenter" | "face") ; onStatus reçoit les messages d'état
 export function ensureModel(kind, onStatus = () => {}) {
   if (models[kind]) return Promise.resolve(models[kind]);
   if (loading[kind]) return loading[kind];
@@ -109,15 +121,26 @@ function timestamp() {
   return lastTs;
 }
 
-export function detectHands(canvas) {
-  const res = models.hands.detectForVideo(canvas, timestamp());
-  const W = canvas.width, H = canvas.height;
+function toHands(res, W, H) {
   const handed = res.handedness ?? res.handednesses ?? [];
   return (res.landmarks || []).map((lm, i) => ({
     lm,                                              // normalisé 0-1 (repère affiché)
     px: lm.map((p) => ({ x: p.x * W, y: p.y * H })), // pixels
     handed: handed[i]?.[0]?.categoryName ?? null,
+    // GestureRecognizer uniquement : { name: "Thumb_Up" | "Victory" | …, score }
+    gesture: res.gestures?.[i]?.[0]
+      ? { name: res.gestures[i][0].categoryName, score: res.gestures[i][0].score }
+      : undefined,
   }));
+}
+
+export function detectHands(canvas) {
+  return toHands(models.hands.detectForVideo(canvas, timestamp()), canvas.width, canvas.height);
+}
+
+// mains + geste : None, Closed_Fist, Open_Palm, Pointing_Up, Thumb_Down, Thumb_Up, Victory, ILoveYou
+export function detectGestures(canvas) {
+  return toHands(models.gestures.recognizeForVideo(canvas, timestamp()), canvas.width, canvas.height);
 }
 
 // visage → { lm, px, blend: { jawOpen: 0.8, … } } ou null

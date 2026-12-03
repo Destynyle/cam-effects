@@ -42,7 +42,10 @@ Sélecteur d'effet dans la barre du bas, `?` pour l'aide, ⟲ caméra avant/arri
 - **Onglets** : Effets (les 5 effets) · **Memes** (un chat réagit à tes expressions et gestes) ·
   **Ninjutsu** (un chat apparaît quand un jutsu est réussi). Les modes chat affichent cam | chat
   côte à côte (empilés en portrait) ; ● vidéo et ◉ photo (touche `P`) capturent le montage.
-  Images dans `web/cats/` (voir `web/cats/README.md`), visage via MediaPipe FaceLandmarker (blendshapes).
+  Images dans `web/cats/` (voir `web/cats/README.md`). MediaPipe tasks-vision 1.2.3 :
+  FaceLandmarker (blendshapes) + GestureRecognizer (pouce, V, index levé, main ouverte, poing, ILoveYou).
+  Memes : calibrage sur le visage neutre au 1er lancement (gardé dans le navigateur), bouton
+  « calibrer » ou touche `c` pour recommencer — les scores deviennent relatifs à ta tête au repos.
 - Différence : `multi_clone` web utilise la segmentation de personne → pas de calibration du fond
 
 ---

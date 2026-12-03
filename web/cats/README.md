@@ -22,7 +22,12 @@ L'image est affichée en entier dans un carré (fond = version floutée de l'ima
 | `thumbs_up` / `thumbs_down` | pouce levé / baissé |
 | `pointing` | index levé seul ("akshually") |
 | `peace` | V avec index + majeur |
+| `love` | signe « I love you » (pouce + index + auriculaire) |
+| `fist` | poing fermé |
 | `hi` | main ouverte, 5 doigts |
+
+Pouce, V, index levé, main ouverte, poing et « I love you » viennent du modèle de gestes
+de MediaPipe (score ≥ 0,6), plus fiable que des règles sur la position des doigts.
 | `scream` | bouche grande ouverte |
 | `laugh` | sourire + bouche ouverte |
 | `shocked` | bouche entrouverte + sourcils levés |

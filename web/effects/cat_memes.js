@@ -31,7 +31,10 @@ const T = {
   upperLip: 0.45,      // mouthUpperUp (lèvre du haut relevée)
   press: 0.45,         // mouthPress / mouthRollLower (lèvres pincées)
   sleepMs: 700,        // yeux fermés depuis …
+  gesture: 0.6,        // score minimum du modèle de gestes
 };
+const CALIB_FRAMES = 50;   // ~2 s de visage neutre pour la référence
+const CALIB_KEY = "cat_memes.neutral";
 const STABLE_FRAMES = 4;   // un état doit gagner N images de suite pour s'afficher
 const FACE_MEMORY_MS = 500; // le visage masqué par une main reste connu un instant
 
@@ -39,7 +42,7 @@ const FACE_MEMORY_MS = 500; // le visage masqué par une main reste connu un ins
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const avg = (pts) => ({ x: pts.reduce((s, p) => s + p.x, 0) / pts.length, y: pts.reduce((s, p) => s + p.y, 0) / pts.length });
 
-function handInfo({ px }) {
+function handInfo({ px, gesture }) {
   const palm = dist(px[0], px[9]) || 1;
   const center = avg([0, 5, 9, 13, 17].map((i) => px[i]));
   // doigt tendu : bout plus loin du poignet que l'articulation du milieu
@@ -50,14 +53,25 @@ function handInfo({ px }) {
   const others = [5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20].map((i) => px[i].y);
   return {
     px, palm, center, fingers,
+    gesture: gesture && gesture.score > T.gesture ? gesture.name : gesture ? "None" : undefined,
     count: fingers.filter(Boolean).length,
     thumbUp:   thumb && px[4].y < Math.min(...others) - palm * 0.15,
     thumbDown: thumb && px[4].y > Math.max(...others) + palm * 0.15,
   };
 }
 
-function faceInfo(face) {
-  const { px, blend: b } = face;
+// base = visage neutre calibré { blend, yaw, roll } : les scores deviennent
+// relatifs à ta tête au repos (0 = comme au neutre, 1 = au maximum)
+function faceInfo(face, base = null) {
+  const { px } = face;
+  let b = face.blend;
+  if (base) {
+    b = {};
+    for (const [k, v] of Object.entries(face.blend)) {
+      const b0 = Math.min(base.blend[k] ?? 0, 0.9);
+      b[k] = Math.max(0, (v - b0) / (1 - b0));
+    }
+  }
   const xs = px.map((p) => p.x), ys = px.map((p) => p.y);
   const box = { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) };
   const eyeR = px[33], eyeL = px[263];
@@ -70,14 +84,17 @@ function faceInfo(face) {
     eyeY: (eyeR.y + eyeL.y) / 2,
     mouth: avg([px[13], px[14]]),
     chin: px[152],
-    roll: Math.atan2(eyeL.y - eyeR.y, eyeL.x - eyeR.x) * 180 / Math.PI,
+    roll: Math.atan2(eyeL.y - eyeR.y, eyeL.x - eyeR.x) * 180 / Math.PI - (base?.roll ?? 0),
     // 0 = face caméra ; le nez se décale vers le côté où la tête tourne
-    yaw: (px[1].x - (eyeR.x + eyeL.x) / 2) / (dist(eyeR, eyeL) || 1),
+    yaw: (px[1].x - (eyeR.x + eyeL.x) / 2) / (dist(eyeR, eyeL) || 1) - (base?.yaw ?? 0),
     b: new Proxy(b, { get: (o, k) => o[k] ?? 0 }),
   };
 }
 
 const pair = (b, name) => (b[`${name}Left`] + b[`${name}Right`]) / 2;
+
+// geste reconnu par le modèle ; sans modèle (h.gesture undefined) → règle géométrique
+const gest = (h, name, fallback) => (h.gesture !== undefined ? h.gesture === name : fallback(h));
 
 // ── États (ordre = priorité) ─────────────────────────────────────────────────
 // test(c) : c = { face, hands, now, eyesClosedSince }
@@ -102,13 +119,18 @@ const MEMES = [
       h.center.y < face.box.y0 && h.count >= 4) },
 
   // gestes seuls
-  { id: "thumbs_up",   label: "Pouce levé",  test: ({ hands }) => hands.some((h) => h.thumbUp && h.count === 1) },
-  { id: "thumbs_down", label: "Pouce baissé", test: ({ hands }) => hands.some((h) => h.thumbDown && h.count === 1) },
+  { id: "thumbs_up",   label: "Pouce levé",  test: ({ hands }) => hands.some((h) =>
+      gest(h, "Thumb_Up", (h) => h.thumbUp && h.count === 1)) },
+  { id: "thumbs_down", label: "Pouce baissé", test: ({ hands }) => hands.some((h) =>
+      gest(h, "Thumb_Down", (h) => h.thumbDown && h.count === 1)) },
   { id: "pointing",    label: "Akshually",   test: ({ hands }) => hands.some((h) =>
-      h.fingers[1] && !h.fingers[2] && !h.fingers[3] && !h.fingers[4] && h.px[8].y < h.px[5].y - h.palm * 0.5) },
+      gest(h, "Pointing_Up", (h) => h.fingers[1] && !h.fingers[2] && !h.fingers[3] && !h.fingers[4] && h.px[8].y < h.px[5].y - h.palm * 0.5)) },
   { id: "peace",       label: "Peace",       test: ({ hands }) => hands.some((h) =>
-      h.fingers[1] && h.fingers[2] && !h.fingers[3] && !h.fingers[4]) },
-  { id: "hi",          label: "Coucou",      test: ({ hands }) => hands.some((h) => h.count === 5) },
+      gest(h, "Victory", (h) => h.fingers[1] && h.fingers[2] && !h.fingers[3] && !h.fingers[4])) },
+  { id: "love",        label: "Love",        test: ({ hands }) => hands.some((h) => h.gesture === "ILoveYou") },
+  { id: "fist",        label: "Poing",       test: ({ hands }) => hands.some((h) => h.gesture === "Closed_Fist") },
+  { id: "hi",          label: "Coucou",      test: ({ hands }) => hands.some((h) =>
+      gest(h, "Open_Palm", (h) => h.count === 5)) },
 
   // visage seul
   { id: "scream",   label: "AAAAH",            test: ({ face }) => face && face.b.jawOpen > T.scream },
@@ -160,8 +182,9 @@ export default {
   help: "Fais des têtes ou des gestes, le chat réagit.<br>" +
         "Visage : bouche ouverte, sourire, sourcils, clin d'œil, yeux fermés, bisou, joues gonflées, tête penchée…<br>" +
         "Mains : pouce, doigt levé, V, main ouverte, main sur la bouche, facepalm, mains sur la tête.<br>" +
+        "Au départ, garde un visage neutre 2 s (calibrage) ; <b>calibrer</b> pour recommencer.<br>" +
         "<b>debug</b> affiche les scores pour régler les seuils.",
-  needs: { hands: true, face: true },
+  needs: { gestures: true, face: true },
 
   create() {
     const panel = createCatPanel();
@@ -171,7 +194,24 @@ export default {
       debug: false, caption: true,
       lastFace: null, lastFaceTime: 0, eyesClosedSince: 0,
       candidate: null, streak: 0, shown: null,
+      base: loadBase(),          // visage neutre (null = pas encore calibré)
+      calib: null,               // { n, blend, yaw, roll } pendant le calibrage
     };
+    if (!st.base) startCalib();
+
+    function startCalib() { st.calib = { n: 0, blend: {}, yaw: 0, roll: 0 }; }
+
+    // moyenne des scores bruts sur CALIB_FRAMES images avec visage
+    function calibrate(rawFace) {
+      const c = st.calib, raw = faceInfo(rawFace);
+      for (const [k, v] of Object.entries(rawFace.blend)) c.blend[k] = (c.blend[k] ?? 0) + v;
+      c.yaw += raw.yaw; c.roll += raw.roll; c.n++;
+      if (c.n < CALIB_FRAMES) return;
+      const blend = Object.fromEntries(Object.entries(c.blend).map(([k, v]) => [k, v / c.n]));
+      st.base = { blend, yaw: c.yaw / c.n, roll: c.roll / c.n };
+      st.calib = null;
+      saveBase(st.base);
+    }
 
     // premier état vrai parmi ceux qui ont une image ; null = rien à afficher
     function classify(face, hands, now) {
@@ -181,18 +221,20 @@ export default {
 
     return {
       controls: [
+        { id: "calib", label: "calibrer", title: "Garde un visage neutre 2 s" },
         { id: "caption", label: "légende" },
         { id: "debug", label: "debug" },
       ],
-      onControl(id) { st[id] = !st[id]; },
-      isActive(id) { return st[id]; },
-      onKey(k) { if (k === "d") st.debug = !st.debug; },
+      onControl(id) { if (id === "calib") startCalib(); else st[id] = !st[id]; },
+      isActive(id) { return id === "calib" ? !!st.calib : st[id]; },
+      onKey(k) { if (k === "d") st.debug = !st.debug; if (k === "c") startCalib(); },
 
       frame({ ctx, source, u, now, hands: rawHands, face: rawFace, panel: rect }) {
         ctx.drawImage(source, 0, 0);
 
         // visage : on garde le dernier un instant (une main peut le masquer)
-        if (rawFace) { st.lastFace = faceInfo(rawFace); st.lastFaceTime = now; }
+        if (rawFace && st.calib) calibrate(rawFace);
+        if (rawFace) { st.lastFace = faceInfo(rawFace, st.base); st.lastFaceTime = now; }
         const face = rawFace ? st.lastFace : (now - st.lastFaceTime < FACE_MEMORY_MS ? st.lastFace : null);
         const hands = (rawHands || []).map(handInfo);
 
@@ -201,16 +243,17 @@ export default {
         else if (!st.eyesClosedSince) st.eyesClosedSince = now;
 
         // lissage : l'état doit gagner plusieurs images de suite
-        const id = classify(face, hands, now);
+        const id = st.calib ? null : classify(face, hands, now);
         if (id === st.candidate) st.streak++;
         else { st.candidate = id; st.streak = 1; }
         if (st.streak >= STABLE_FRAMES) st.shown = id;
         panel.show(st.shown, now);
 
-        if (st.debug) drawDebug(ctx, face, hands, st.candidate, u);
+        if (st.debug) drawDebug(ctx, face, hands, st.candidate, u, !!st.base);
 
         panel.draw(ctx, rect, now, LABELS);
-        if (st.caption && st.shown) drawCaption(ctx, LABELS[st.shown], rect);
+        if (st.calib) drawCalib(ctx, rect, st.calib.n / CALIB_FRAMES, !!rawFace);
+        else if (st.caption && st.shown) drawCaption(ctx, LABELS[st.shown], rect);
       },
     };
   },
@@ -233,7 +276,32 @@ function drawCaption(ctx, text, { x, y, w, h }) {
   ctx.textAlign = "left";
 }
 
-function drawDebug(ctx, face, hands, candidate, u) {
+function loadBase() {
+  try { return JSON.parse(localStorage.getItem(CALIB_KEY)) || null; } catch { return null; }
+}
+function saveBase(base) {
+  try { localStorage.setItem(CALIB_KEY, JSON.stringify(base)); } catch { /* stockage indisponible */ }
+}
+
+function drawCalib(ctx, { x, y, w, h }, progress, hasFace) {
+  const s = Math.min(w, h) / 400;
+  ctx.textAlign = "center";
+  ctx.fillStyle = "#e6e6e6";
+  ctx.font = sans(22 * s, "700");
+  ctx.fillText("Calibrage", x + w / 2, y + h / 2 - 30 * s);
+  ctx.font = sans(15 * s);
+  ctx.fillStyle = "#aaa";
+  ctx.fillText(hasFace ? "garde un visage neutre, face caméra" : "place ton visage face caméra",
+               x + w / 2, y + h / 2);
+  const bw = w * 0.6, bx = x + (w - bw) / 2, by = y + h / 2 + 22 * s;
+  ctx.fillStyle = "#333";
+  ctx.fillRect(bx, by, bw, 8 * s);
+  ctx.fillStyle = "#50dc78";
+  ctx.fillRect(bx, by, bw * progress, 8 * s);
+  ctx.textAlign = "left";
+}
+
+function drawDebug(ctx, face, hands, candidate, u, calibrated) {
   ctx.lineWidth = u;
   for (const h of hands) {
     ctx.strokeStyle = "rgba(80,220,120,.8)";
@@ -242,7 +310,7 @@ function drawDebug(ctx, face, hands, candidate, u) {
     ctx.stroke();
     ctx.fillStyle = "#50dc78";
     ctx.font = mono(13 * u);
-    ctx.fillText(h.fingers.map((f) => (f ? "1" : "0")).join(""), h.center.x, h.center.y);
+    ctx.fillText(h.fingers.map((f) => (f ? "1" : "0")).join("") + (h.gesture ? ` ${h.gesture}` : ""), h.center.x, h.center.y);
   }
 
   const x = 12 * u, bw = 110 * u;
@@ -251,7 +319,7 @@ function drawDebug(ctx, face, hands, candidate, u) {
   ctx.fillStyle = "rgba(0,0,0,.6)";
   ctx.fillRect(x - 6 * u, y - 14 * u, bw + 150 * u, (DEBUG_KEYS.length + 2) * 15 * u + 8 * u);
   ctx.fillStyle = "#50dc78";
-  ctx.fillText(`→ ${candidate ?? "rien"}`, x, y);
+  ctx.fillText(`→ ${candidate ?? "rien"}${calibrated ? "" : "  (non calibré)"}`, x, y);
   y += 15 * u;
   if (!face) { ctx.fillStyle = "#aaa"; ctx.fillText("pas de visage", x, y); return; }
 
