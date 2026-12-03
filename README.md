@@ -44,7 +44,8 @@ Sélecteur d'effet dans la barre du bas, `?` pour l'aide, ⟲ caméra avant/arri
   + chat invoqué (`summon` dans `web/cats/cats.json`, sinon un chat au hasard), Doton = mur de roche.
   Touches 1-5 : lancer un jutsu sans les signes. Bouton **gestes** (G) : schéma des signes et combos.
 - Données d'une vidéo étiquetée : `python video_to_csv.py --video clip.mp4 --labels data/clip.labels.csv
-  --out data/clip.csv` puis `python train_mlp.py --extra data/clip.csv` ; schémas : `python export_sign_diagrams.py`.
+  --out data/clip.csv` puis `python train_mlp.py --extra data/clip.csv` ; schémas : `python export_sign_diagrams.py`
+  (Bœuf, Lièvre, Serpent absents de la vidéo : mains du dataset, position relative estimée, `--dataset-only`).
   Les CSV extraits restent locaux (`data/*.csv` ignoré par git).
 - Lien direct : `?effect=multi_clone`, `?effect=blob_art&mode=vitrail`
 - **Vidéo** (`web/video.html`) : dépose un fichier, coche les effets / variantes, chaque version est

@@ -31,6 +31,11 @@ const T = {
   sneer: 0.35,         // noseSneer (nez plissé, dégoût)
   upperLip: 0.45,      // mouthUpperUp (lèvre du haut relevée)
   press: 0.45,         // mouthPress / mouthRollLower (lèvres pincées)
+  chadBrows: 0.3,      // gigachad : browDown
+  chadSquint: 0.3,     // gigachad : eyeSquint (regard plissé)
+  chadJaw: 0.2,        // gigachad : jawForward (mâchoire en avant)
+  chadLips: 0.3,       // gigachad : lèvres pincées / en avant, narines plissées
+  closed: 0.15,        // jawOpen max : bouche fermée
   sleepMs: 700,        // yeux fermés depuis …
   gesture: 0.6,        // score minimum du modèle de gestes
 };
@@ -159,6 +164,11 @@ const MEMES = [
   { id: "laugh",    label: "MDR",              test: ({ face }) => face && pair(face.b, "mouthSmile") > T.smile && face.b.jawOpen > T.laughJaw },
   { id: "shocked",  label: "Choqué",           test: ({ face }) => face && face.b.jawOpen > T.shockedJaw &&
       (face.b.browInnerUp > T.browsUp || pair(face.b, "browOuterUp") > T.browsUp) },
+  // « Chad face » : sourcils bas, regard plissé, bouche fermée, mâchoire/lèvres crispées
+  { id: "gigachad", label: "Gigachad",         test: ({ face }) => face && face.b.jawOpen < T.closed &&
+      pair(face.b, "browDown") > T.chadBrows && pair(face.b, "eyeSquint") > T.chadSquint &&
+      (face.b.jawForward > T.chadJaw || face.b.mouthPucker > T.chadLips ||
+       pair(face.b, "mouthPress") > T.chadLips || pair(face.b, "noseSneer") > T.chadLips) },
   { id: "eww",      label: "Beurk",            test: ({ face }) => face &&
       (pair(face.b, "noseSneer") > T.sneer || pair(face.b, "mouthUpperUp") > T.upperLip) },
   { id: "kiss",     label: "Bisou",            test: ({ face }) => face && face.b.mouthPucker > T.pucker },
@@ -192,7 +202,7 @@ const LABELS = Object.fromEntries(MEMES.map((m) => [m.id, m.label]));
 const DEBUG_KEYS = [
   "jawOpen", "mouthSmileLeft", "mouthFrownLeft", "mouthPressLeft", "mouthRollLower",
   "noseSneerLeft", "mouthUpperUpLeft", "mouthPucker", "cheekPuff",
-  "browInnerUp", "browOuterUpLeft", "browDownLeft", "eyeBlinkLeft", "eyeBlinkRight",
+  "browInnerUp", "browOuterUpLeft", "browDownLeft", "eyeSquintLeft", "jawForward", "eyeBlinkLeft", "eyeBlinkRight",
   "eyeLookOutLeft", "eyeLookInLeft",
 ];
 

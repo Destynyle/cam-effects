@@ -2,7 +2,8 @@
  * Guide des signes ninjutsu — panneau « Gestes » (bouton dans les onglets Ninjutsu)
  * ─────────────────────────────────────────────────────────────────────────────
  * Schémas : models/signs_diagrams.json (export_sign_diagrams.py), squelettes des
- * deux mains relevés sur une vidéo tuto. Signes sans schéma : description seule.
+ * deux mains relevés sur une vidéo tuto ; signes listés dans "_approx" : mains du
+ * dataset placées à la main (position relative estimée).
  */
 
 import { JUTSU_COMBOS } from "./effects/ninjutsu.js";
@@ -14,9 +15,9 @@ const TUTO_URL = "https://www.youtube.com/watch?v=W5Vj4j4OfIk";
 // ordre du zodiaque, comme dans Naruto
 export const SIGNS = {
   Rat:    { fr: "Rat",      jp: "Ne",      how: "Index et majeur d'une main levés, l'autre main les enserre." },
-  Ox:     { fr: "Bœuf",     jp: "Ushi",    how: "" },
+  Ox:     { fr: "Bœuf",     jp: "Ushi",    how: "Mains croisées : l'une à plat à l'horizontale, l'autre verticale par-dessus, doigts tendus, pouces écartés." },
   Tiger:  { fr: "Tigre",    jp: "Tora",    how: "Doigts entrelacés, index et majeurs tendus et joints vers le haut." },
-  Hare:   { fr: "Lièvre",   jp: "U",       how: "" },
+  Hare:   { fr: "Lièvre",   jp: "U",       how: "Une main en pistolet (pouce levé, index tendu) glissée dans l'autre, qui l'enveloppe en gardant l'auriculaire tendu." },
   Dragon: { fr: "Dragon",   jp: "Tatsu",   how: "Doigts entrelacés à plat devant le ventre, pouces et index en losange." },
   Snake:  { fr: "Serpent",  jp: "Mi",      how: "Mains jointes, doigts entrelacés et serrés. Difficile à détecter : la caméra voit mal les doigts cachés." },
   Horse:  { fr: "Cheval",   jp: "Uma",     how: "Doigts repliés, index tendus qui se touchent en triangle vers le haut, pouces joints." },
@@ -57,6 +58,7 @@ async function build(box) {
   let diagrams = {};
   try { diagrams = await (await fetch(DIAGRAMS_URL)).json(); } catch { /* schémas indisponibles */ }
 
+  const approx = new Set(diagrams._approx ?? []);
   const usedIn = {};
   for (const [seq, name] of JUTSU_COMBOS) for (const s of seq) (usedIn[s] ??= new Set()).add(name);
 
@@ -75,7 +77,8 @@ async function build(box) {
       <article>
         ${diagrams[id] ? `<canvas data-sign="${id}"></canvas>` : `<div class="nodiag">pas de schéma</div>`}
         <h3>${s.fr} <small>${s.jp}</small></h3>
-        <p>${s.how || "Description à compléter (absent de la vidéo tuto)."}</p>
+        <p>${s.how}</p>
+        ${approx.has(id) ? `<p class="approx">schéma approximatif (absent de la vidéo)</p>` : ""}
         ${usedIn[id] ? `<p class="used">${[...usedIn[id]].join(" · ")}</p>` : ""}
       </article>`).join("")}
     </div>`;

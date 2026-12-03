@@ -11,7 +11,11 @@ poignet, la position relative des mains est perdue.)
 Usage :
   python export_sign_diagrams.py --video clip.mp4 --labels data/clip.labels.csv
 Sortie : web/models/signs_diagrams.json  { "Tiger": [[[x, y] × 21], [[x, y] × 21]], … }
-Signes sans deux mains détectées (ex. Snake, doigts entrelacés) : absents.
+Signes absents de la vidéo ou sans deux mains détectées (Ox, Hare, Snake) :
+squelettes médians du dataset d'entraînement, chaque main y étant normalisée sur
+son propre poignet → la position relative des mains est posée à la main (OFFSETS)
+et le signe est listé dans "_approx".
+  python export_sign_diagrams.py --dataset-only   # complète le JSON existant
 """
 
 import argparse
@@ -29,13 +33,48 @@ from video_to_csv import load_labels, MODEL
 
 OUT = Path("web/models/signs_diagrams.json")
 MIN_FRAMES = 10
+# poignet de la 2e main par rapport à la 1re, en tailles de main (choisi à l'œil)
+OFFSETS = {"Ox": (-0.9, 0.1), "Hare": (-1.4, 0.0), "Snake": (-0.9, 0.0)}
+
+
+def from_dataset(out):
+    """Ajoute les signes de OFFSETS absents de out, depuis le dataset d'entraînement."""
+    from train import REPO_CSV, load_csv
+    df = load_csv(REPO_CSV)
+    approx = []
+    for lab, (dx, dy) in OFFSETS.items():
+        if lab in out:
+            continue
+        d = df[df.label == lab]
+        A = np.stack([d[[f"h{h}_{i}_{a}" for i in range(21) for a in "xy"]].values.reshape(-1, 21, 2)
+                      for h in (1, 2)], 1)                     # (n, 2 mains, 21, xy)
+        flat = A.reshape(len(A), -1)
+        hands = A[np.argmin(np.linalg.norm(flat - np.median(flat, axis=0), axis=1))].copy()
+        hands[1] += (dx, dy)
+        hands -= (hands[0, 0] + hands[1, 0]) / 2               # centre = milieu des poignets
+        hands = hands[np.argsort(hands[:, 9, 0])]              # bleu = main de gauche à l'image
+        out[lab] = np.round(hands, 3).tolist()
+        approx.append(lab)
+    out["_approx"] = sorted(set(out.get("_approx", [])) | set(approx))
+    return approx
 
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("--video", type=Path, required=True)
-    p.add_argument("--labels", type=Path, required=True)
+    p.add_argument("--video", type=Path)
+    p.add_argument("--labels", type=Path)
+    p.add_argument("--dataset-only", action="store_true",
+                   help="ne relit pas la vidéo, complète le JSON existant depuis le dataset")
     args = p.parse_args()
+
+    if args.dataset_only:
+        out = json.loads(OUT.read_text())
+        added = from_dataset(out)
+        OUT.write_text(json.dumps(out, separators=(",", ":")))
+        print(f"[+] depuis le dataset : {', '.join(added) or 'rien'} → {OUT}")
+        return
+    if not (args.video and args.labels):
+        p.error("--video et --labels requis (ou --dataset-only)")
 
     segments = load_labels(args.labels)
     det = vision.HandLandmarker.create_from_options(vision.HandLandmarkerOptions(
@@ -73,8 +112,10 @@ def main():
         k = np.argmin(np.linalg.norm(flat - np.median(flat, axis=0), axis=1))
         out[lab] = np.round(N[k], 3).tolist()
 
+    video_signs = list(out)
+    added = from_dataset(out)
     OUT.write_text(json.dumps(out, separators=(",", ":")))
-    print(f"[+] {len(out)} signes → {OUT} ({OUT.stat().st_size / 1024:.0f} Ko) : {', '.join(out)}")
+    print(f"[+] {len(video_signs)} signes de la vidéo + {len(added)} du dataset → {OUT} ({OUT.stat().st_size / 1024:.0f} Ko) : {', '.join(video_signs + added)}")
     missing = sorted({l for _, _, l in segments} - set(out))
     if missing:
         print(f"    sans schéma (moins de {MIN_FRAMES} images à deux mains) : {', '.join(missing)}")

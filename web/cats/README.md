@@ -31,6 +31,7 @@ de MediaPipe (score ≥ 0,6), plus fiable que des règles sur la position des do
 | `scream` | bouche grande ouverte |
 | `laugh` | sourire + bouche ouverte |
 | `shocked` | bouche entrouverte + sourcils levés |
+| `gigachad` | « Chad face » : sourcils froncés + yeux plissés, bouche fermée, mâchoire en avant ou lèvres pincées / en avant ou narines plissées |
 | `eww` | grimace de dégoût (nez plissé / lèvre du haut relevée) |
 | `kiss` | lèvres en bisou |
 | `puff` | joues gonflées |
