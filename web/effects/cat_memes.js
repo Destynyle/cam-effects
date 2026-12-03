@@ -8,8 +8,9 @@
  * aucun état actif → panneau vide.
  */
 
-import { HAND_CONNECTIONS, sans, mono, circle } from "./common.js";
+import { sans, mono, circle, drawHandSkeleton, drawFaceSkeleton } from "./common.js";
 import { createCatPanel } from "../cats.js";
+import { FACE_CONTOURS } from "../mediapipe.js";
 
 // ── Seuils (à régler en live avec le bouton "debug") ─────────────────────────
 const T = {
@@ -38,6 +39,26 @@ const CALIB_KEY = "cat_memes.neutral";
 const STABLE_FRAMES = 4;   // un état doit gagner N images de suite pour s'afficher
 const FACE_MEMORY_MS = 500; // le visage masqué par une main reste connu un instant
 const PAIR_MEMORY_MS = 400; // mains jointes : une main peut disparaître derrière l'autre
+const LOW_Y = 0.85;         // main dont la paume est sous 85 % de la hauteur → ignorée (bureau, clavier)
+const IDLE_MS = 1500;       // main sans geste immobile depuis … → ignorée
+const IDLE_MOVE = 0.25;     // « immobile » = bouge de moins de 0,25 paume
+const OWN_HAND_X = 2.5;     // main de la personne suivie : à moins de 2,5 largeurs de visage
+
+// plusieurs personnes : chaque main va au visage le plus proche ; on garde les
+// 2 mains les plus proches du visage suivi (sans visage : les 2 plus proches du centre)
+function ownHands(hands, face, W, H) {
+  const ref = face ? { x: face.cx, y: face.mouth.y } : { x: W / 2, y: H / 2 };
+  const others = face?.others ?? [];
+  const candidates = face
+    ? hands.filter((h) => Math.abs(h.center.x - face.cx) < face.w * OWN_HAND_X &&
+                          others.every((o) => dist(h.center, ref) < dist(h.center, o)))
+    : hands;
+  return candidates
+    .map((h) => ({ h, d: dist(h.center, ref) }))
+    .sort((a, b) => a.d - b.d)
+    .slice(0, 2)
+    .map(({ h }) => h);
+}
 
 // ── Géométrie ────────────────────────────────────────────────────────────────
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -186,9 +207,10 @@ export default {
   help: "Fais des têtes ou des gestes, le chat réagit.<br>" +
         "Visage : bouche ouverte, sourire, sourcils, clin d'œil, yeux fermés, bisou, joues gonflées, tête penchée…<br>" +
         "Mains : mains jointes, pouce, doigt levé, V, main ouverte, main sur la bouche, facepalm, mains sur la tête.<br>" +
-        "Une main visible a la priorité sur le visage.<br>" +
+        "Seule la personne la plus au centre est suivie.<br>" +
+        "Une main visible a la priorité sur le visage (sauf main immobile sans geste, ou en bas de l'image).<br>" +
         "Au départ, garde un visage neutre 2 s (calibrage) ; <b>calibrer</b> pour recommencer.<br>" +
-        "<b>debug</b> affiche les scores pour régler les seuils.",
+        "<b>squelette</b> (S) montre le suivi du visage et des mains, <b>debug</b> (D) les scores pour régler les seuils.",
   needs: { gestures: true, face: true },
 
   create() {
@@ -196,9 +218,9 @@ export default {
     panel.preload(MEME_IDS);
 
     const st = {
-      debug: false, caption: true,
+      debug: false, caption: true, skeleton: false,
       lastFace: null, lastFaceTime: 0, eyesClosedSince: 0,
-      candidate: null, streak: 0, shown: null, pair: null,
+      candidate: null, streak: 0, shown: null, pair: null, tracks: [],
       base: loadBase(),          // visage neutre (null = pas encore calibré)
       calib: null,               // { n, blend, yaw, roll } pendant le calibrage
     };
@@ -221,11 +243,28 @@ export default {
     // premier état vrai parmi ceux qui ont une image ; null = rien à afficher.
     // Les mains ont la priorité : main visible → seules les règles de mains comptent,
     // et si aucune ne marche (geste en cours) on garde l'image actuelle.
+    //  Une main immobile sans geste reconnu (posée, au repos) ne bloque pas le visage.
     function classify(face, hands, now) {
       const c = { face, hands, now, eyesClosedSince: st.eyesClosedSince };
-      const rules = hands.length ? HAND_MEMES : FACE_MEMES;
-      const hit = rules.find((m) => panel.has(m.id) && m.test(c))?.id;
-      return hit ?? (hands.length ? st.shown : null);
+      const find = (rules) => rules.find((m) => panel.has(m.id) && m.test(c))?.id;
+      if (hands.length) {
+        const hit = find(HAND_MEMES);
+        if (hit) return hit;
+        if (!hands.every((h) => h.idle)) return st.shown;   // geste en cours
+      }
+      return find(FACE_MEMES) ?? null;
+    }
+
+    // suivi des mains d'une image à l'autre (plus proche voisin) → h.idle
+    function markIdle(hands, now) {
+      const prev = st.tracks;
+      st.tracks = hands.map((h) => {
+        const t = prev.find((t) => dist(t.anchor, h.center) < h.palm * 1.5);
+        if (!t || dist(t.anchor, h.center) > h.palm * IDLE_MOVE) return { anchor: h.center, since: now };
+        return t;
+      });
+      hands.forEach((h, i) => { h.idle = now - st.tracks[i].since > IDLE_MS; });
+      return hands;
     }
 
     // mains jointes : quand une main passe derrière l'autre, on garde la paire
@@ -243,21 +282,28 @@ export default {
     return {
       controls: [
         { id: "calib", label: "calibrer", title: "Garde un visage neutre 2 s" },
+        { id: "skeleton", label: "squelette", title: "Tracés de suivi du visage et des mains (S)" },
         { id: "caption", label: "légende" },
         { id: "debug", label: "debug" },
       ],
       onControl(id) { if (id === "calib") startCalib(); else st[id] = !st[id]; },
       isActive(id) { return id === "calib" ? !!st.calib : st[id]; },
-      onKey(k) { if (k === "d") st.debug = !st.debug; if (k === "c") startCalib(); },
+      onKey(k) {
+        if (k === "d") st.debug = !st.debug;
+        if (k === "s") st.skeleton = !st.skeleton;
+        if (k === "c") startCalib();
+      },
 
-      frame({ ctx, source, u, now, hands: rawHands, face: rawFace, panel: rect }) {
+      frame({ ctx, source, W, H, u, now, hands: rawHands, face: rawFace, panel: rect }) {
         ctx.drawImage(source, 0, 0);
 
         // visage : on garde le dernier un instant (une main peut le masquer)
         if (rawFace && st.calib) calibrate(rawFace);
         if (rawFace) { st.lastFace = faceInfo(rawFace, st.base); st.lastFaceTime = now; }
         const face = rawFace ? st.lastFace : (now - st.lastFaceTime < FACE_MEMORY_MS ? st.lastFace : null);
-        const hands = withPairMemory((rawHands || []).map(handInfo), now);
+        const all = ownHands((rawHands || []).map(handInfo), face, W, H);
+        for (const h of all) h.low = h.center.y > H * LOW_Y;
+        const hands = withPairMemory(markIdle(all.filter((h) => !h.low), now), now);
 
         const closed = rawFace && face.b.eyeBlinkLeft > T.blink && face.b.eyeBlinkRight > T.blink;
         if (!closed) st.eyesClosedSince = 0;
@@ -270,7 +316,12 @@ export default {
         if (st.streak >= STABLE_FRAMES) st.shown = id;
         panel.show(st.shown, now);
 
-        if (st.debug) drawDebug(ctx, face, hands, st.candidate, u, !!st.base);
+        if (st.skeleton) {
+          if (rawFace) drawFaceSkeleton(ctx, face.px, FACE_CONTOURS, u);
+          // gris = main ignorée (en bas de l'image ou immobile sans geste)
+          for (const h of all) drawHandSkeleton(ctx, h.px, u, h.low || h.idle ? "rgba(150,150,150,.7)" : "rgb(80,220,120)");
+        }
+        if (st.debug) drawDebug(ctx, face, all, st.candidate, u, !!st.base);
 
         panel.draw(ctx, rect, now, LABELS);
         if (st.calib) drawCalib(ctx, rect, st.calib.n / CALIB_FRAMES, !!rawFace);
@@ -323,15 +374,12 @@ function drawCalib(ctx, { x, y, w, h }, progress, hasFace) {
 }
 
 function drawDebug(ctx, face, hands, candidate, u, calibrated) {
-  ctx.lineWidth = u;
   for (const h of hands) {
-    ctx.strokeStyle = "rgba(80,220,120,.8)";
-    ctx.beginPath();
-    for (const [s, e] of HAND_CONNECTIONS) { ctx.moveTo(h.px[s].x, h.px[s].y); ctx.lineTo(h.px[e].x, h.px[e].y); }
-    ctx.stroke();
-    ctx.fillStyle = "#50dc78";
+    const ignored = h.low || h.idle;
     ctx.font = mono(13 * u);
-    ctx.fillText(h.fingers.map((f) => (f ? "1" : "0")).join("") + (h.gesture ? ` ${h.gesture}` : ""), h.center.x, h.center.y);
+    ctx.fillStyle = ignored ? "#aaa" : "#50dc78";
+    ctx.fillText(h.fingers.map((f) => (f ? "1" : "0")).join("") + (h.gesture ? ` ${h.gesture}` : "") +
+                 (h.low ? " (bas)" : h.idle ? " (immobile)" : ""), h.center.x, h.center.y);
   }
 
   const x = 12 * u, bw = 110 * u;

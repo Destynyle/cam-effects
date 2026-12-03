@@ -5,7 +5,7 @@
  * et déclenchement des jutsus sur les vraies séquences.
  */
 
-import { HAND_CONNECTIONS, rgb, sans, circle, rand, randInt } from "./common.js";
+import { rgb, sans, circle, rand, randInt, drawHandSkeleton } from "./common.js";
 
 const KNN_URL = new URL("../models/signs_knn", import.meta.url).href;
 
@@ -31,6 +31,7 @@ const GESTURE_DEBOUNCE = 0.5;
 const EFFECT_DURATION  = 3.0;
 const VOTE_WINDOW      = 7;     // frames pour le vote temporel
 const VOTE_THRESHOLD   = 4;     // confirmations requises
+const LOST_MS          = 700;   // mains suivies hors champ depuis … → on suit quelqu'un d'autre
 
 
 // ══════════════════════════════════════════════════════════════════════════════
@@ -107,6 +108,71 @@ function buildFeatures(hands, slots) {
     }
   }
   return features;
+}
+
+
+// ══════════════════════════════════════════════════════════════════════════════
+// Verrouillage : la première personne qui montre ses mains garde le suivi
+// ══════════════════════════════════════════════════════════════════════════════
+// Le modèle voit jusqu'à 4 mains. On suit d'une image à l'autre les mains de la
+// personne verrouillée (plus proche voisin) ; si elles quittent le champ plus de
+// LOST_MS, le verrou se libère et les prochaines mains visibles le prennent.
+
+const handCenter = (px) => ({
+  x: (px[0].x + px[5].x + px[9].x + px[13].x + px[17].x) / 5,
+  y: (px[0].y + px[5].y + px[9].y + px[13].y + px[17].y) / 5,
+});
+const handSize = (px) => Math.hypot(px[0].x - px[9].x, px[0].y - px[9].y) || 1;
+const d2 = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+
+const MATCH_R   = 3;     // une main suivie se retrouve à moins de 3 paumes de sa dernière position
+const PARTNER_R = 2.5;   // deuxième main acceptée à moins de 2,5 paumes de la première
+
+// lock = [{ c, size, seen }] (1 ou 2 mains) ; renvoie { lock, tracked, fresh }
+function lockHands(lock, hands, now, W, H) {
+  const info = hands.map((h) => ({ h, c: handCenter(h.px), size: handSize(h.px) }));
+  const used = new Set();
+  const take = (m) => { used.add(m); return m; };
+  const nearest = (p, r) => {
+    let best = null;
+    for (const m of info) {
+      if (used.has(m) || d2(m.c, p.c) > p.size * r) continue;
+      if (!best || d2(m.c, p.c) < d2(best.c, p.c)) best = m;
+    }
+    return best;
+  };
+
+  if (lock) {
+    // chaque main suivie retrouve la main la plus proche de sa dernière position
+    const slots = lock.map((slot) => {
+      const m = nearest(slot, MATCH_R);
+      return m ? { slot: { c: m.c, size: m.size, seen: now }, m: take(m) } : { slot, m: null };
+    });
+    const active = slots.filter((s) => s.m);
+    // une main perdue (ou jamais vue) peut être reprise près d'une main suivie
+    if (active.length) {
+      for (const s of slots) {
+        if (s.m) continue;
+        const m = nearest({ c: active[0].m.c, size: active[0].m.size }, PARTNER_R);
+        if (m) { s.m = take(m); s.slot = { c: m.c, size: m.size, seen: now }; }
+      }
+      if (slots.length < 2) {
+        const m = nearest({ c: active[0].m.c, size: active[0].m.size }, PARTNER_R);
+        if (m) slots.push({ slot: { c: m.c, size: m.size, seen: now }, m: take(m) });
+      }
+    }
+    const alive = slots.filter((s) => now - s.slot.seen < LOST_MS);
+    if (alive.length) return { lock: alive.map((s) => s.slot), tracked: alive.filter((s) => s.m).map((s) => s.m.h) };
+  }
+
+  if (!info.length) return { lock: null, tracked: [] };
+  // nouvelle personne : la main la plus au centre + sa voisine proche
+  const center = { x: W / 2, y: H / 2 };
+  info.sort((a, b) => d2(a.c, center) - d2(b.c, center));
+  const first = take(info[0]);
+  const partner = nearest(first, PARTNER_R);
+  const picked = partner ? [first, take(partner)] : [first];
+  return { lock: picked.map((m) => ({ c: m.c, size: m.size, seen: now })), tracked: picked.map((m) => m.h), fresh: true };
 }
 
 
@@ -225,9 +291,10 @@ function drawHud(ctx, sign, conf, combo, w, h, u) {
 export default {
   id: "ninjutsu",
   label: "Ninjutsu",
-  help: "Enchaîne les signes avec les deux mains :<br>" +
+  help: "Enchaîne les signes avec les deux mains. La première personne qui montre ses mains " +
+        "garde le suivi tant qu'elles restent dans le champ.<br>" +
         JUTSU_COMBOS.map(([seq, name]) => `<b>${name}</b> : ${seq.join(" → ")}`).join("<br>"),
-  needs: { hands: true },
+  needs: { hands: "multi" },   // jusqu'à 4 mains, on verrouille une personne
 
   create({ setStatus }) {
     let knn = null;
@@ -240,6 +307,8 @@ export default {
       combo: [], lastSign: null, lastSignTime: 0,
       active: null, jutsuStart: 0, jutsuTick: 0,
       particles: [], votes: [], slots: [null, null],
+      skeleton: true,
+      lock: null,
     };
 
     function updateCombo(sign, now) {
@@ -268,25 +337,36 @@ export default {
 
     return {
       ready,
+      controls: [{ id: "skeleton", label: "squelette", title: "Tracés de suivi des mains (S)" }],
+      onControl(id) { if (id === "skeleton") st.skeleton = !st.skeleton; },
+      isActive(id) { return id === "skeleton" && st.skeleton; },
+      onKey(k) { if (k === "s") st.skeleton = !st.skeleton; },
       get jutsu() { return st.active; },   // jutsu en cours (lu par cat_ninjutsu)
       get combo() { return st.combo; },
       frame({ ctx, source, W, H, u, now, hands }) {
         ctx.drawImage(source, 0, 0);
         const t = now / 1000;
 
-        // squelettes
-        ctx.strokeStyle = "rgb(255,80,80)";
-        ctx.lineWidth = u;
-        for (const { px } of hands || []) {
-          ctx.beginPath();
-          for (const [s, e] of HAND_CONNECTIONS) { ctx.moveTo(px[s].x, px[s].y); ctx.lineTo(px[e].x, px[e].y); }
-          ctx.stroke();
+        // verrou sur une personne (nouvelle personne → on repart de zéro)
+        let tracked = null;
+        if (hands) {
+          const r = lockHands(st.lock, hands, now, W, H);
+          st.lock = r.lock;
+          tracked = r.tracked;
+          if (r.fresh) { st.combo = []; st.votes = []; st.slots = [null, null]; st.lastSign = null; }
+        }
+
+        // squelettes : rouge = personne suivie, gris = les autres
+        if (st.skeleton) {
+          for (const h of hands || []) {
+            drawHandSkeleton(ctx, h.px, u, tracked.includes(h) ? "rgb(255,80,80)" : "rgba(150,150,150,.6)");
+          }
         }
 
         // prédiction + vote temporel
         let shown = null, conf = 0;
-        if (knn && hands) {
-          const pred = predict(knn, buildFeatures(hands, st.slots));
+        if (knn && tracked) {
+          const pred = predict(knn, buildFeatures(tracked, st.slots));
           conf = pred.conf;
           st.votes.push(pred.sign);
           if (st.votes.length > VOTE_WINDOW) st.votes.shift();

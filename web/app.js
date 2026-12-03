@@ -23,7 +23,7 @@
  */
 
 import { TABS } from "./effects/index.js";
-import { models, ensureModel, detectHands, detectGestures, detectFace, segment } from "./mediapipe.js";
+import { models, ensureModel, handsKind, detectHands, detectGestures, detectFace, segment } from "./mediapipe.js";
 
 const ALL = TABS.flatMap((t) => t.effects);
 const tabOf = (def) => TABS.find((t) => t.effects.includes(def));
@@ -91,7 +91,7 @@ function startEffect(def) {
   layout();
   state.fx = def.create(env());
   state.seg = null;
-  if (def.needs?.hands) ensureModel("hands", setStatus).catch(() => {});
+  if (def.needs?.hands) ensureModel(handsKind(def), setStatus).catch(() => {});
   if (def.needs?.segmenter) ensureModel("segmenter", setStatus).catch(() => {});
   if (def.needs?.face) ensureModel("face", setStatus).catch(() => {});
   if (def.needs?.gestures) ensureModel("gestures", setStatus).catch(() => {});
@@ -179,7 +179,8 @@ function tick() {
   frameCtx.restore();
 
   let hands = null;
-  if (def.needs?.hands && fx.useHands !== false && models.hands) hands = detectHands(frameCanvas);
+  const hk = handsKind(def);
+  if (def.needs?.hands && fx.useHands !== false && models[hk]) hands = detectHands(frameCanvas, hk);
   if (def.needs?.gestures && models.gestures) hands = detectGestures(frameCanvas);
   if (def.needs?.segmenter && models.segmenter) state.seg = segment(frameCanvas, state.seg);
   const face = def.needs?.face && models.face ? detectFace(frameCanvas) : null;

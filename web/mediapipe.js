@@ -20,13 +20,20 @@ const FACE_MODEL =
 
 const SEG_SIZE = 256;   // plus grand côté de l'image envoyée au segmenteur
 
-export const models = { hands: null, segmenter: null, face: null, gestures: null };
+// tracés du visage (yeux, sourcils, lèvres, ovale) : [[début, fin], …], connu une fois MediaPipe chargé
+export let FACE_CONTOURS = [];
+
+export const models = { hands: null, handsMulti: null, segmenter: null, face: null, gestures: null };
+
+// modèle de mains d'un effet : needs.hands === "multi" → jusqu'à 4 mains (l'effet choisit lesquelles suivre)
+export const handsKind = (def) => (def.needs?.hands === "multi" ? "handsMulti" : "hands");
 const loading = {};
 
 let visionPromise = null;
 function loadVision() {
   visionPromise ??= (async () => {
     const mod = await import(`${MP_URL}/vision_bundle.mjs`);
+    FACE_CONTOURS = (mod.FaceLandmarker.FACE_LANDMARKS_CONTOURS ?? []).map((c) => [c.start, c.end]);
     const fileset = await mod.FilesetResolver.forVisionTasks(`${MP_URL}/wasm`);
     return { ...mod, fileset };
   })();
@@ -56,15 +63,16 @@ async function createWithFallback(Task, fileset, options) {
   }
 }
 
-const LABELS = { hands: "modèle main", segmenter: "modèle silhouette", face: "modèle visage", gestures: "modèle gestes" };
+const LABELS = { hands: "modèle main", handsMulti: "modèle main", segmenter: "modèle silhouette", face: "modèle visage", gestures: "modèle gestes" };
 
 function createModel(kind, { HandLandmarker, ImageSegmenter, FaceLandmarker, GestureRecognizer, fileset }) {
   switch (kind) {
     case "hands":
+    case "handsMulti":
       return createWithFallback(HandLandmarker, fileset, {
         baseOptions: { modelAssetPath: HAND_MODEL },
         runningMode: "VIDEO",
-        numHands: 2,
+        numHands: kind === "handsMulti" ? 4 : 2,
         minHandDetectionConfidence: 0.5,
         minHandPresenceConfidence: 0.5,
         minTrackingConfidence: 0.5,
@@ -73,7 +81,7 @@ function createModel(kind, { HandLandmarker, ImageSegmenter, FaceLandmarker, Ges
       return createWithFallback(GestureRecognizer, fileset, {
         baseOptions: { modelAssetPath: GESTURE_MODEL },
         runningMode: "VIDEO",
-        numHands: 2,
+        numHands: 4,   // plusieurs personnes possibles : l'effet garde celles de la personne suivie
         minHandDetectionConfidence: 0.5,
         minHandPresenceConfidence: 0.5,
         minTrackingConfidence: 0.5,
@@ -89,7 +97,7 @@ function createModel(kind, { HandLandmarker, ImageSegmenter, FaceLandmarker, Ges
       return createWithFallback(FaceLandmarker, fileset, {
         baseOptions: { modelAssetPath: FACE_MODEL },
         runningMode: "VIDEO",
-        numFaces: 1,
+        numFaces: 4,   // on garde le visage le plus au centre (detectFace)
         outputFaceBlendshapes: true,
         minFaceDetectionConfidence: 0.5,
         minFacePresenceConfidence: 0.5,
@@ -100,7 +108,7 @@ function createModel(kind, { HandLandmarker, ImageSegmenter, FaceLandmarker, Ges
   }
 }
 
-// charge un modèle ("hands" | "gestures" | "segmenter" | "face") ; onStatus reçoit les messages d'état
+// charge un modèle ("hands" | "handsMulti" | "gestures" | "segmenter" | "face") ; onStatus reçoit les messages d'état
 export function ensureModel(kind, onStatus = () => {}) {
   if (models[kind]) return Promise.resolve(models[kind]);
   if (loading[kind]) return loading[kind];
@@ -134,8 +142,8 @@ function toHands(res, W, H) {
   }));
 }
 
-export function detectHands(canvas) {
-  return toHands(models.hands.detectForVideo(canvas, timestamp()), canvas.width, canvas.height);
+export function detectHands(canvas, kind = "hands") {
+  return toHands(models[kind].detectForVideo(canvas, timestamp()), canvas.width, canvas.height);
 }
 
 // mains + geste : None, Closed_Fist, Open_Palm, Pointing_Up, Thumb_Down, Thumb_Up, Victory, ILoveYou
@@ -143,15 +151,22 @@ export function detectGestures(canvas) {
   return toHands(models.gestures.recognizeForVideo(canvas, timestamp()), canvas.width, canvas.height);
 }
 
-// visage → { lm, px, blend: { jawOpen: 0.8, … } } ou null
+// visage le plus proche du centre de l'image → { lm, px, blend: { jawOpen: 0.8, … }, others } ou null
+// others = centres (pixels) des autres visages, pour attribuer les mains à la bonne personne
 export function detectFace(canvas) {
   const res = models.face.detectForVideo(canvas, timestamp());
-  const lm = res.faceLandmarks?.[0];
-  if (!lm) return null;
+  const faces = res.faceLandmarks ?? [];
+  if (!faces.length) return null;
   const W = canvas.width, H = canvas.height;
+  // distance au centre en pixels (nez = point 1)
+  const off = (lm) => Math.hypot((lm[1].x - 0.5) * W, (lm[1].y - 0.5) * H);
+  let best = 0;
+  for (let i = 1; i < faces.length; i++) if (off(faces[i]) < off(faces[best])) best = i;
+  const lm = faces[best];
   const blend = {};
-  for (const c of res.faceBlendshapes?.[0]?.categories ?? []) blend[c.categoryName] = c.score;
-  return { lm, px: lm.map((p) => ({ x: p.x * W, y: p.y * H })), blend };
+  for (const c of res.faceBlendshapes?.[best]?.categories ?? []) blend[c.categoryName] = c.score;
+  const others = faces.filter((_, i) => i !== best).map((f) => ({ x: f[1].x * W, y: f[1].y * H }));
+  return { lm, px: lm.map((p) => ({ x: p.x * W, y: p.y * H })), blend, others };
 }
 
 // segmentation de personne → { mask: Float32Array, w, h } (réutilise `prev` si possible)

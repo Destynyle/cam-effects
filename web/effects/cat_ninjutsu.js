@@ -26,7 +26,7 @@ export default {
   tab: "ninjutsu",
   panel: true,
   help: ninjutsu.help + "<br>Le chat apparaît quand le jutsu est réussi.",
-  needs: { hands: true },
+  needs: { hands: "multi" },
 
   create(env) {
     const inner = ninjutsu.create(env);
@@ -36,6 +36,10 @@ export default {
 
     return {
       ready: Promise.all([inner.ready, panel.ready]),
+      controls: inner.controls,
+      onControl: (id) => inner.onControl(id),
+      isActive: (id) => inner.isActive(id),
+      onKey: (k) => inner.onKey(k),
       frame(f) {
         inner.frame(f);
         const { ctx, now, panel: rect } = f;
