@@ -37,6 +37,7 @@ const CALIB_FRAMES = 50;   // ~2 s de visage neutre pour la référence
 const CALIB_KEY = "cat_memes.neutral";
 const STABLE_FRAMES = 4;   // un état doit gagner N images de suite pour s'afficher
 const FACE_MEMORY_MS = 500; // le visage masqué par une main reste connu un instant
+const PAIR_MEMORY_MS = 400; // mains jointes : une main peut disparaître derrière l'autre
 
 // ── Géométrie ────────────────────────────────────────────────────────────────
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -102,7 +103,7 @@ const MEMES = [
   // deux mains jointes, doigts vers le haut
   { id: "pray",       label: "Pitié",             test: ({ hands }) => hands.length === 2 && (() => {
       const [a, b] = hands, palm = (a.palm + b.palm) / 2;
-      return dist(a.center, b.center) < palm * 1.3 && dist(a.px[12], b.px[12]) < palm * 0.8 &&
+      return dist(a.center, b.center) < palm * 1.8 && dist(a.px[12], b.px[12]) < palm * 1.2 &&
              a.px[12].y < a.px[0].y && b.px[12].y < b.px[0].y;
     })() },
 
@@ -132,7 +133,7 @@ const MEMES = [
   { id: "hi",          label: "Coucou",      test: ({ hands }) => hands.some((h) =>
       gest(h, "Open_Palm", (h) => h.count === 5)) },
 
-  // visage seul
+  // ── visage seul (seulement quand aucune main n'est visible) ──
   { id: "scream",   label: "AAAAH",            test: ({ face }) => face && face.b.jawOpen > T.scream },
   { id: "laugh",    label: "MDR",              test: ({ face }) => face && pair(face.b, "mouthSmile") > T.smile && face.b.jawOpen > T.laughJaw },
   { id: "shocked",  label: "Choqué",           test: ({ face }) => face && face.b.jawOpen > T.shockedJaw &&
@@ -161,6 +162,9 @@ const MEMES = [
 ];
 
 export const MEME_IDS = MEMES.map((m) => m.id);
+const FIRST_FACE = MEMES.findIndex((m) => m.id === "scream");
+const HAND_MEMES = MEMES.slice(0, FIRST_FACE);
+const FACE_MEMES = MEMES.slice(FIRST_FACE);
 const LABELS = Object.fromEntries(MEMES.map((m) => [m.id, m.label]));
 
 // blendshapes affichés en debug
@@ -181,7 +185,8 @@ export default {
   panel: true,
   help: "Fais des têtes ou des gestes, le chat réagit.<br>" +
         "Visage : bouche ouverte, sourire, sourcils, clin d'œil, yeux fermés, bisou, joues gonflées, tête penchée…<br>" +
-        "Mains : pouce, doigt levé, V, main ouverte, main sur la bouche, facepalm, mains sur la tête.<br>" +
+        "Mains : mains jointes, pouce, doigt levé, V, main ouverte, main sur la bouche, facepalm, mains sur la tête.<br>" +
+        "Une main visible a la priorité sur le visage.<br>" +
         "Au départ, garde un visage neutre 2 s (calibrage) ; <b>calibrer</b> pour recommencer.<br>" +
         "<b>debug</b> affiche les scores pour régler les seuils.",
   needs: { gestures: true, face: true },
@@ -193,7 +198,7 @@ export default {
     const st = {
       debug: false, caption: true,
       lastFace: null, lastFaceTime: 0, eyesClosedSince: 0,
-      candidate: null, streak: 0, shown: null,
+      candidate: null, streak: 0, shown: null, pair: null,
       base: loadBase(),          // visage neutre (null = pas encore calibré)
       calib: null,               // { n, blend, yaw, roll } pendant le calibrage
     };
@@ -213,10 +218,26 @@ export default {
       saveBase(st.base);
     }
 
-    // premier état vrai parmi ceux qui ont une image ; null = rien à afficher
+    // premier état vrai parmi ceux qui ont une image ; null = rien à afficher.
+    // Les mains ont la priorité : main visible → seules les règles de mains comptent,
+    // et si aucune ne marche (geste en cours) on garde l'image actuelle.
     function classify(face, hands, now) {
       const c = { face, hands, now, eyesClosedSince: st.eyesClosedSince };
-      return MEMES.find((m) => panel.has(m.id) && m.test(c))?.id ?? null;
+      const rules = hands.length ? HAND_MEMES : FACE_MEMES;
+      const hit = rules.find((m) => panel.has(m.id) && m.test(c))?.id;
+      return hit ?? (hands.length ? st.shown : null);
+    }
+
+    // mains jointes : quand une main passe derrière l'autre, on garde la paire
+    // tant que la main restante reste au même endroit
+    function withPairMemory(hands, now) {
+      if (hands.length === 2) { st.pair = { hands, time: now }; return hands; }
+      const p = st.pair;
+      if (hands.length === 1 && p && now - p.time < PAIR_MEMORY_MS) {
+        const mid = avg([p.hands[0].center, p.hands[1].center]);
+        if (dist(hands[0].center, mid) < hands[0].palm * 1.5) { p.time = now; return p.hands; }
+      }
+      return hands;
     }
 
     return {
@@ -236,7 +257,7 @@ export default {
         if (rawFace && st.calib) calibrate(rawFace);
         if (rawFace) { st.lastFace = faceInfo(rawFace, st.base); st.lastFaceTime = now; }
         const face = rawFace ? st.lastFace : (now - st.lastFaceTime < FACE_MEMORY_MS ? st.lastFace : null);
-        const hands = (rawHands || []).map(handInfo);
+        const hands = withPairMemory((rawHands || []).map(handInfo), now);
 
         const closed = rawFace && face.b.eyeBlinkLeft > T.blink && face.b.eyeBlinkRight > T.blink;
         if (!closed) st.eyesClosedSince = 0;
