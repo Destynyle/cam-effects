@@ -34,7 +34,18 @@ Sélecteur d'effet dans la barre du bas, `?` pour l'aide, ⟲ caméra avant/arri
 
 - `web/app.js` — noyau : caméra, boucle, modèles MediaPipe chargés à la demande, enregistrement
 - `web/effects/*.js` — un module par effet
-- `web/models/signs_knn.*` — KNN ninjutsu compressé (1 Mo, 99,6 %), regénéré par `python export_knn.py`
+- `web/models/signs_mlp.*` — réseau de neurones ninjutsu (264 Ko), regénéré par `python train_mlp.py`.
+  Évalué sur des séances de capture jamais vues : 93,2 % (le KNN d'avant : 89,8 % ; son 99,6 %
+  venait d'un découpage aléatoire qui mettait des quasi-doublons et copies miroir en test).
+  Signes les plus faibles : Idle, Tiger, Ram, Snake, Ox.
+- **Ninjutsu** : la 1re personne qui montre ses mains garde le suivi. Animations (`web/effects/jutsu_fx.js`) :
+  Katon = lance-flammes tant que la main reste devant la bouche (visage détecté pendant ce jutsu),
+  Kage Bunshin = vrais clones par segmentation, Chidori = éclairs autour de la main, Kuchiyose = sceau
+  + chat invoqué (`summon` dans `web/cats/cats.json`, sinon un chat au hasard), Doton = mur de roche.
+  Touches 1-5 : lancer un jutsu sans les signes. Bouton **gestes** (G) : schéma des signes et combos.
+- Données d'une vidéo étiquetée : `python video_to_csv.py --video clip.mp4 --labels data/clip.labels.csv
+  --out data/clip.csv` puis `python train_mlp.py --extra data/clip.csv` ; schémas : `python export_sign_diagrams.py`.
+  Les CSV extraits restent locaux (`data/*.csv` ignoré par git).
 - Lien direct : `?effect=multi_clone`, `?effect=blob_art&mode=vitrail`
 - **Vidéo** (`web/video.html`) : dépose un fichier, coche les effets / variantes, chaque version est
   rendue image par image (son d'origine gardé) et téléchargeable en MP4 — tout en local (Mediabunny + WebCodecs)

@@ -16,3 +16,7 @@ videopourblobart/
 
 # Dataset cloné (repo git séparé)
 narutohandsigns/
+
+# Données extraites de vidéos tierces (usage local uniquement)
+/data/*.csv
+!/data/*.labels.csv

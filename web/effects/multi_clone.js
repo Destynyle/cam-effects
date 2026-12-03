@@ -6,14 +6,12 @@
  * La silhouette est dupliquée en cercle autour de toi.
  */
 
-import { rgb, circle } from "./common.js";
+import { rgb, circle, createPersonCutout } from "./common.js";
 
 const CLONE_COUNTS  = [2, 4, 6];
 const RADIUS_FACTOR = 0.37;          // rayon du cercle (fraction du petit côté)
 const CLONE_ALPHA   = 0.75;
 const GLOW_COLOR    = [0, 80, 255];
-const MASK_LO       = 0.35;          // seuil doux du masque de silhouette
-const MASK_HI       = 0.65;
 
 export default {
   id: "multi_clone",
@@ -26,32 +24,8 @@ export default {
   create({ W, H, params }) {
     const wanted = CLONE_COUNTS.indexOf(+params.get("clones"));
     let countIdx = wanted >= 0 ? wanted : 1;   // 4 clones par défaut
-    const person = document.createElement("canvas");
-    person.width = W; person.height = H;
-    const personCtx = person.getContext("2d");
-    const maskCanvas = document.createElement("canvas");
-    const maskCtx = maskCanvas.getContext("2d");
-    let maskImg = null;
+    const cutout = createPersonCutout(W, H);
     let tick = 0;
-
-    // masque → canvas alpha + centre de la silhouette
-    function buildMask(seg) {
-      const { mask, w, h } = seg;
-      if (maskCanvas.width !== w || maskCanvas.height !== h) {
-        maskCanvas.width = w; maskCanvas.height = h;
-        maskImg = maskCtx.createImageData(w, h);
-      }
-      const px = maskImg.data;
-      let sum = 0, sx = 0, sy = 0;
-      for (let i = 0; i < mask.length; i++) {
-        const a = Math.min(1, Math.max(0, (mask[i] - MASK_LO) / (MASK_HI - MASK_LO)));
-        px[i * 4 + 3] = a * 255;
-        if (a > 0.5) { sum++; sx += i % w; sy += (i / w) | 0; }
-      }
-      maskCtx.putImageData(maskImg, 0, 0);
-      if (sum < mask.length * 0.01) return null;
-      return { x: (sx / sum / w) * W, y: (sy / sum / h) * H };
-    }
 
     const fx = {
       controls: [{ id: "count", label: `${CLONE_COUNTS[countIdx]} clones`, title: "Nombre de clones" }],
@@ -63,16 +37,10 @@ export default {
 
       frame({ ctx, source, u, seg }) {
         ctx.drawImage(source, 0, 0);
-        if (!seg) return;
-        const center = buildMask(seg);
-        if (!center) return;
+        const cut = cutout.update(source, seg);
+        if (!cut) return;
+        const { canvas: person, center } = cut;
         tick++;
-
-        // silhouette découpée
-        personCtx.globalCompositeOperation = "copy";
-        personCtx.drawImage(source, 0, 0);
-        personCtx.globalCompositeOperation = "destination-in";
-        personCtx.drawImage(maskCanvas, 0, 0, W, H);
 
         const n = CLONE_COUNTS[countIdx];
         const radius = RADIUS_FACTOR * Math.min(W, H);

@@ -77,7 +77,7 @@ En mode fichier vidéo, la détection main est désactivée (mode fixe, plus rap
 - Libs CDN : `@mediapipe/tasks-vision` 0.10.14 (HandLandmarker 2 mains + ImageSegmenter selfie), `d3-delaunay`
 - blob_art : détection mouvement faite main (pas d'OpenCV.js)
 - multi_clone : segmentation MediaPipe (plus de calibration fond)
-- ninjutsu : `export_knn.py` → 600 ex/signe, int8 → web/models/signs_knn.bin (1 Mo, 99,6 %)
+- ninjutsu web : `train_mlp.py` → MLP 256-128 + augmentation → web/models/signs_mlp.bin (264 Ko, 93,2 % sur séances non vues)
 - shape_control : formes 3D ×size (la version Python les dessinait quasi ponctuelles : verts × size/80)
 - `video.html` + `video.js` : rendu fichier via Mediabunny 1.61 (Conversion + video.process), 1 MP4 par effet/variante.
   Variantes déclarées par effet (`variants`, params → env.params). `allowTransformationMetadata:false` sinon double rotation.

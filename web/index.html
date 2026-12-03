@@ -61,6 +61,30 @@
     #flash { position: fixed; inset: 0; background: #fff; opacity: 0; pointer-events: none; }
     #flash.on { animation: flash .35s ease-out; }
     @keyframes flash { from { opacity: .7; } to { opacity: 0; } }
+    #signs {
+      position: fixed; z-index: 5; inset: calc(12px + env(safe-area-inset-top)) 16px auto;
+      max-width: 860px; margin: 0 auto; max-height: calc(100dvh - 90px); overflow-y: auto;
+      padding: 14px 16px 18px; font-size: 13px; transition: opacity .25s;
+    }
+    #signs.hidden { opacity: 0; pointer-events: none; }
+    #signs header { display: flex; align-items: center; justify-content: space-between; }
+    #signs h2 { margin: 0; font-size: 18px; font-weight: 500; color: var(--accent); }
+    #signs .combos { list-style: none; padding: 0; margin: 10px 0; display: grid; gap: 6px; }
+    #signs .combos li { display: flex; flex-wrap: wrap; gap: 4px 10px; }
+    #signs .combos b { font-weight: 500; min-width: 210px; }
+    #signs .combos span { color: var(--muted); }
+    #signs .note { color: var(--muted); margin: 6px 0 12px; }
+    #signs a { color: var(--fg); }
+    #signs .grid { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+    @media (max-width: 480px) { #signs .grid { grid-template-columns: 1fr 1fr; gap: 8px; } #signs article { padding: 8px; } }
+    #signs article { border: 1px solid var(--border); border-radius: 10px; padding: 10px; }
+    #signs canvas, #signs .nodiag { width: 100%; aspect-ratio: 1; display: block; }
+    #signs .nodiag { display: flex; align-items: center; justify-content: center; color: var(--muted);
+                     border: 1px dashed var(--border); border-radius: 8px; }
+    #signs h3 { margin: 8px 0 4px; font-size: 15px; font-weight: 500; }
+    #signs h3 small { color: var(--muted); font-weight: 400; }
+    #signs p { margin: 0; line-height: 1.45; }
+    #signs .used { margin-top: 6px; color: var(--accent); font-size: 12px; }
     .sep { width: 1px; align-self: stretch; background: var(--border); margin: 4px 2px; }
 
     #help {
@@ -110,6 +134,7 @@
   <div id="flash"></div>
 
   <div id="help" class="panel hidden"></div>
+  <div id="signs" class="panel hidden" role="dialog" aria-label="Gestes ninjutsu"></div>
 
   <div id="start">
     <h1>Cam Effects</h1>

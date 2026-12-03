@@ -46,3 +46,46 @@ export function line(ctx, a, b) {
 
 export const rand = (a, b) => a + Math.random() * (b - a);
 export const randInt = (a, b) => Math.floor(rand(a, b + 1));
+
+// ── Découpe de la personne (segmentation MediaPipe) ──────────────────────────
+// update(source, seg) → { canvas, center } : canvas = image source réduite à la
+// silhouette (fond transparent), center = centre de la silhouette ; null si personne.
+export function createPersonCutout(W, H, lo = 0.35, hi = 0.65) {
+  const person = document.createElement("canvas");
+  person.width = W; person.height = H;
+  const personCtx = person.getContext("2d");
+  const maskCanvas = document.createElement("canvas");
+  const maskCtx = maskCanvas.getContext("2d");
+  let maskImg = null;
+
+  return {
+    update(source, seg) {
+      if (!seg) return null;
+      const { mask, w, h } = seg;
+      if (maskCanvas.width !== w || maskCanvas.height !== h) {
+        maskCanvas.width = w; maskCanvas.height = h;
+        maskImg = maskCtx.createImageData(w, h);
+      }
+      const px = maskImg.data;
+      let sum = 0, sx = 0, sy = 0, top = h;
+      for (let i = 0; i < mask.length; i++) {
+        const a = Math.min(1, Math.max(0, (mask[i] - lo) / (hi - lo)));
+        px[i * 4 + 3] = a * 255;
+        if (a > 0.5) {
+          const y = (i / w) | 0;
+          sum++; sx += i % w; sy += y;
+          if (y < top) top = y;
+        }
+      }
+      maskCtx.putImageData(maskImg, 0, 0);
+      if (sum < mask.length * 0.01) return null;
+
+      personCtx.globalCompositeOperation = "copy";
+      personCtx.drawImage(source, 0, 0, W, H);
+      personCtx.globalCompositeOperation = "destination-in";
+      personCtx.drawImage(maskCanvas, 0, 0, W, H);
+      personCtx.globalCompositeOperation = "source-over";
+      return { canvas: person, center: { x: (sx / sum / w) * W, y: (sy / sum / h) * H }, top: (top / h) * H };
+    },
+  };
+}

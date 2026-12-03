@@ -15,8 +15,12 @@
     "Snake",
     "Tiger"
   ],
-  "scale": 27.46194819398442,
   "dim": 126,
-  "count": 8389,
-  "k": 5
+  "layers": [
+    256,
+    128,
+    14
+  ],
+  "activation": "relu",
+  "cv_accuracy": 0.8933
 }

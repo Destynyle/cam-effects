@@ -10,7 +10,7 @@ import {
   Input, Output, Conversion, BlobSource, BufferTarget, Mp4OutputFormat, ALL_FORMATS, QUALITY_HIGH,
 } from "https://cdn.jsdelivr.net/npm/mediabunny@1.61.0/+esm";
 import { EFFECTS } from "./effects/index.js";
-import { ensureModel, handsKind, detectHands, segment } from "./mediapipe.js";
+import { ensureModel, handsKind, detectHands, detectFace, segment } from "./mediapipe.js";
 
 const REF_W = 640;   // les tailles des effets sont pensées pour 640px
 
@@ -129,9 +129,11 @@ async function renderJob(job, W, H, keepAudio) {
   });
   const needHands = !!def.needs?.hands && fx.useHands !== false;
   const needSeg = !!def.needs?.segmenter;
+  const needFace = !!def.needs?.face;
   const status = (msg) => msg && setJob(job, msg);
   if (needHands) await ensureModel(handsKind(def), status);
   if (needSeg) await ensureModel("segmenter", status);
+  if (needFace) await ensureModel("face", status);
   await fx.ready;
 
   frameCanvas.width = outCanvas.width = W;
@@ -152,9 +154,10 @@ async function renderJob(job, W, H, keepAudio) {
       process(sample) {
         sample.draw(frameCtx, 0, 0, W, H);
         const hands = needHands ? detectHands(frameCanvas, handsKind(def)) : null;
-        if (needSeg) seg = segment(frameCanvas, seg);
+        if (needSeg && fx.useSeg !== false) seg = segment(frameCanvas, seg);
+        const face = needFace && fx.useFace !== false ? detectFace(frameCanvas) : null;
         outCtx.save();
-        fx.frame({ ctx: outCtx, source: frameCanvas, W, H, u, now: sample.timestamp * 1000, hands, seg });
+        fx.frame({ ctx: outCtx, source: frameCanvas, W, H, u, now: sample.timestamp * 1000, hands, seg, face });
         outCtx.restore();
         return outCanvas;
       },

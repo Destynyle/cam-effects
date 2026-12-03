@@ -18,11 +18,13 @@
  * (0,0,W,H) + un panneau carré à droite (paysage) ou en dessous (portrait) ;
  * f.panel = { x, y, w, h }. needs.face → f.face (visage + blendshapes).
  * needs.gestures → f.hands vient du GestureRecognizer (h.gesture en plus).
+ * useSeg / useFace (instance) : false → pas de segmentation / visage pour cette image.
  * Optionnel sur l'effet : variants [{ id, label, params }] — versions proposées
  * au rendu vidéo (video.html) ; `params` arrive dans env.params de create().
  */
 
 import { TABS } from "./effects/index.js";
+import { toggleSigns } from "./signs.js";
 import { models, ensureModel, handsKind, detectHands, detectGestures, detectFace, segment } from "./mediapipe.js";
 
 const ALL = TABS.flatMap((t) => t.effects);
@@ -68,7 +70,7 @@ function setStatus(msg) { $("#status").textContent = msg || ""; }
 
 function env() {
   const { W, H } = state;
-  return { W, H, u: Math.max(W, H) / REF_W, params, refreshControls: syncControls, setStatus };
+  return { W, H, u: Math.max(W, H) / REF_W, params, refreshControls: syncControls, setStatus, toggleSigns };
 }
 
 // taille du canvas : caméra seule, ou caméra + panneau carré (côté ou dessous)
@@ -86,6 +88,7 @@ function layout() {
 
 function startEffect(def) {
   state.def = def;
+  if (!def.id.includes("ninjutsu")) toggleSigns(false);
   const tab = tabOf(def);
   state.lastByTab[tab.id] = def;
   layout();
@@ -182,8 +185,9 @@ function tick() {
   const hk = handsKind(def);
   if (def.needs?.hands && fx.useHands !== false && models[hk]) hands = detectHands(frameCanvas, hk);
   if (def.needs?.gestures && models.gestures) hands = detectGestures(frameCanvas);
-  if (def.needs?.segmenter && models.segmenter) state.seg = segment(frameCanvas, state.seg);
-  const face = def.needs?.face && models.face ? detectFace(frameCanvas) : null;
+  // fx.useSeg / fx.useFace === false : l'effet n'en a pas besoin pour cette image
+  if (def.needs?.segmenter && models.segmenter && fx.useSeg !== false) state.seg = segment(frameCanvas, state.seg);
+  const face = def.needs?.face && models.face && fx.useFace !== false ? detectFace(frameCanvas) : null;
 
   ctx.save();
   fx.frame({ ctx, source: frameCanvas, W, H, u: Math.max(W, H) / REF_W, now, hands, seg: state.seg, face, panel: state.panel });
@@ -288,6 +292,7 @@ addEventListener("keydown", (e) => {
   if (e.key === "h") { $("#bar").classList.toggle("hidden"); return; }
   if (e.key === "?") { $("#btn-help").click(); return; }
   if (e.key === "p") { takePhoto(); return; }
+  if (e.key === "Escape") { toggleSigns(false); return; }
   state.fx?.onKey?.(e.key);
   syncControls();
 });

@@ -1,13 +1,15 @@
 /*
  * Ninjutsu — portage de effects/ninjutsu.py
  * ─────────────────────────────────────────
- * Reconnaissance des signes Naruto (KNN exporté par export_knn.py)
+ * Reconnaissance des signes Naruto (réseau de neurones exporté par train_mlp.py)
  * et déclenchement des jutsus sur les vraies séquences.
  */
 
-import { rgb, sans, circle, rand, randInt, drawHandSkeleton } from "./common.js";
+import { sans, drawHandSkeleton, createPersonCutout } from "./common.js";
+import { createJutsu } from "./jutsu_fx.js";
+import { loadSummonImage } from "../cats.js";
 
-const KNN_URL = new URL("../models/signs_knn", import.meta.url).href;
+const MODEL_URL = new URL("../models/signs_mlp", import.meta.url).href;
 
 // ── Combos (vraies séquences Naruto) ─────────────────────────────────────────
 export const JUTSU_COMBOS = [
@@ -28,53 +30,55 @@ const COLORS = {
 
 const COMBO_TIMEOUT    = 6.0;
 const GESTURE_DEBOUNCE = 0.5;
-const EFFECT_DURATION  = 3.0;
 const VOTE_WINDOW      = 7;     // frames pour le vote temporel
 const VOTE_THRESHOLD   = 4;     // confirmations requises
 const LOST_MS          = 700;   // mains suivies hors champ depuis … → on suit quelqu'un d'autre
 
 
 // ══════════════════════════════════════════════════════════════════════════════
-// KNN
+// Réseau de neurones (MLP)
 // ══════════════════════════════════════════════════════════════════════════════
 
-let knnPromise = null;
-function loadKnn() {
-  knnPromise ??= (async () => {
-    const meta = await (await fetch(`${KNN_URL}.json`)).json();
-    const buf  = await (await fetch(`${KNN_URL}.bin`)).arrayBuffer();
-    const X = new Int8Array(buf, 0, meta.count * meta.dim);
-    const y = new Uint8Array(buf, meta.count * meta.dim, meta.count);
-    return { ...meta, X, y };
+let modelPromise = null;
+function loadModel() {
+  modelPromise ??= (async () => {
+    const meta = await (await fetch(`${MODEL_URL}.json`)).json();
+    const buf  = new Float32Array(await (await fetch(`${MODEL_URL}.bin`)).arrayBuffer());
+    // binaire : mean, std, puis pour chaque couche W (sortie × entrée) et b
+    let off = 0;
+    const take = (n) => buf.subarray(off, (off += n));
+    const mean = take(meta.dim), std = take(meta.dim);
+    let inSize = meta.dim;
+    const layers = meta.layers.map((outSize) => {
+      const layer = { W: take(outSize * inSize), b: take(outSize), inSize, outSize };
+      inSize = outSize;
+      return layer;
+    });
+    if (off !== buf.length) throw new Error("signs_mlp.bin : taille inattendue");
+    return { labels: meta.labels, mean, std, layers };
   })();
-  return knnPromise;
+  return modelPromise;
 }
 
-// équivalent de knn.predict_proba (poids uniformes)
-function predict(knn, features) {
-  const { X, y, dim, count, k, scale, labels } = knn;
-  const q = features.map((v) => v * scale);
-  const bestD = new Float64Array(k).fill(Infinity);
-  const bestY = new Int32Array(k).fill(-1);
-
-  for (let n = 0, off = 0; n < count; n++, off += dim) {
-    let d = 0;
-    for (let j = 0; j < dim; j++) {
-      const t = X[off + j] - q[j];
-      d += t * t;
-      if (d >= bestD[k - 1]) break;
+// couches denses + ReLU, softmax en sortie → signe le plus probable
+function predict(model, features) {
+  const { labels, mean, std, layers } = model;
+  let x = Float32Array.from(features, (v, i) => (v - mean[i]) / std[i]);
+  layers.forEach(({ W, b, inSize, outSize }, l) => {
+    const y = new Float32Array(outSize);
+    for (let o = 0; o < outSize; o++) {
+      let sum = b[o];
+      const row = o * inSize;
+      for (let i = 0; i < inSize; i++) sum += W[row + i] * x[i];
+      y[o] = l < layers.length - 1 ? Math.max(0, sum) : sum;
     }
-    if (d >= bestD[k - 1]) continue;
-    let i = k - 1;
-    while (i > 0 && bestD[i - 1] > d) { bestD[i] = bestD[i - 1]; bestY[i] = bestY[i - 1]; i--; }
-    bestD[i] = d; bestY[i] = y[n];
-  }
-
-  const votes = new Array(labels.length).fill(0);
-  for (const v of bestY) if (v >= 0) votes[v]++;
+    x = y;
+  });
   let best = 0;
-  for (let i = 1; i < votes.length; i++) if (votes[i] > votes[best]) best = i;
-  return { sign: labels[best], conf: votes[best] / k };
+  for (let i = 1; i < x.length; i++) if (x[i] > x[best]) best = i;
+  let total = 0;
+  for (const v of x) total += Math.exp(v - x[best]);
+  return { sign: labels[best], conf: 1 / total };
 }
 
 
@@ -176,97 +180,30 @@ function lockHands(lock, hands, now, W, H) {
 }
 
 
+// centre de la paume en pixels
+const palmCenterPx = (px) => ({
+  x: (px[0].x + px[5].x + px[9].x + px[13].x + px[17].x) / 5,
+  y: (px[0].y + px[5].y + px[9].y + px[13].y + px[17].y) / 5,
+});
+
+// visage → { mouth, nose, w } ; gardé 0,5 s si la main le masque
+function faceInfo(raw, now, st) {
+  if (raw) {
+    const p = raw.px;
+    st.lastFace = {
+      mouth: { x: (p[13].x + p[14].x) / 2, y: (p[13].y + p[14].y) / 2 },
+      nose: p[1],
+      w: Math.hypot(p[234].x - p[454].x, p[234].y - p[454].y) || 1,
+    };
+    st.lastFaceTime = now;
+  }
+  return now - st.lastFaceTime < 500 ? st.lastFace : null;
+}
+
+
 // ══════════════════════════════════════════════════════════════════════════════
-// Effets visuels
+// HUD (signe reconnu, combo en cours) — les animations sont dans jutsu_fx.js
 // ══════════════════════════════════════════════════════════════════════════════
-
-function spawnFire(particles, cx, cy, u) {
-  for (let i = 0; i < 15; i++) {
-    const a = rand(0, 2 * Math.PI), s = rand(5, 18) * u;
-    particles.push({
-      x: cx, y: cy, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 4 * u,
-      color: [255, randInt(80, 200), randInt(0, 60)],
-      life: randInt(25, 55), size: randInt(5, 14) * u,
-    });
-  }
-}
-
-function spawnLightning(particles, cx, cy, u) {
-  for (let i = 0; i < 8; i++) {
-    const a = rand(0, 2 * Math.PI), s = rand(8, 20) * u;
-    particles.push({
-      x: cx, y: cy, vx: Math.cos(a) * s, vy: Math.sin(a) * s,
-      color: [randInt(0, 60), randInt(180, 255), 255],
-      life: randInt(8, 18), size: randInt(2, 5) * u,
-    });
-  }
-}
-
-function updateParticles(ctx, particles, u) {
-  ctx.globalCompositeOperation = "lighter";
-  for (const p of particles) {
-    p.max ??= p.life;
-    p.x += p.vx; p.y += p.vy; p.vy += 0.25 * u; p.life--;
-    if (p.life <= 0) continue;
-    const t = p.life / p.max;
-    ctx.fillStyle = rgb(p.color, t);
-    circle(ctx, p.x, p.y, Math.max(1, p.size * t)); ctx.fill();
-  }
-  ctx.globalCompositeOperation = "source-over";
-  return particles.filter((p) => p.life > 0);
-}
-
-function drawLightning(ctx, x1, y1, x2, y2, u, segs = 8) {
-  const pts = [[x1, y1]];
-  for (let i = 1; i < segs; i++) {
-    const t = i / segs;
-    pts.push([x1 + (x2 - x1) * t + rand(-25, 25) * u, y1 + (y2 - y1) * t + rand(-25, 25) * u]);
-  }
-  pts.push([x2, y2]);
-  const path = () => { ctx.beginPath(); pts.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); };
-  ctx.strokeStyle = "rgb(0,220,255)"; ctx.lineWidth = 3 * u; path(); ctx.stroke();
-  ctx.strokeStyle = "#fff";           ctx.lineWidth = u;     path(); ctx.stroke();
-}
-
-function drawCloneAuras(ctx, cx, cy, tick, u) {
-  for (const dx of [-130 * u, 130 * u]) {
-    const r = (70 + 8 * Math.sin(tick * 0.15)) * u;
-    ctx.strokeStyle = "rgb(255,255,0)"; ctx.lineWidth = 2 * u;
-    circle(ctx, cx + dx, cy, r); ctx.stroke();
-    ctx.strokeStyle = "rgb(180,200,0)"; ctx.lineWidth = u;
-    circle(ctx, cx + dx, cy, r - 15 * u); ctx.stroke();
-  }
-  ctx.strokeStyle = "rgb(255,200,0)";
-  ctx.beginPath(); ctx.moveTo(cx - 130 * u, cy); ctx.lineTo(cx + 130 * u, cy); ctx.stroke();
-}
-
-function drawSmokePuff(ctx, cx, cy, tick, u) {
-  for (let i = 0; i < 5; i++) {
-    const r = 30 + i * 18 + tick * 1.5;
-    const alpha = Math.max(0, 1 - r / 200);
-    ctx.fillStyle = rgb([80, 120, 60], alpha * 0.3);
-    circle(ctx, cx + rand(-20, 20) * u, cy - i * 15 * u, r * u); ctx.fill();
-  }
-}
-
-function drawEarthWall(ctx, w, h, tick, u) {
-  const wallH = h * 0.6 * Math.min(1, tick / 30);
-  const x = w / 2 - 80 * u, y = h - wallH, ww = 160 * u;
-  ctx.fillStyle = rgb([140, 80, 30], 0.6);
-  ctx.fillRect(x, y, ww, wallH);
-  ctx.strokeStyle = "rgb(180,120,50)"; ctx.lineWidth = 2 * u;
-  ctx.strokeRect(x, y, ww, wallH);
-}
-
-function drawJutsuName(ctx, jutsu, elapsed, w, h, u) {
-  const t = elapsed / EFFECT_DURATION;
-  const alpha = Math.min(1, t * 4) * Math.max(0, 1 - (t - 0.6) / 0.4);
-  ctx.font = sans(30 * u, "700");
-  ctx.textAlign = "center";
-  ctx.fillStyle = rgb(COLORS[jutsu] ?? [255, 255, 255], Math.min(1, alpha));
-  ctx.fillText(jutsu, w / 2, h / 4);
-  ctx.textAlign = "left";
-}
 
 function drawHud(ctx, sign, conf, combo, w, h, u) {
   if (sign && sign !== "Idle") {
@@ -291,25 +228,39 @@ function drawHud(ctx, sign, conf, combo, w, h, u) {
 export default {
   id: "ninjutsu",
   label: "Ninjutsu",
-  help: "Enchaîne les signes avec les deux mains. La première personne qui montre ses mains " +
+  help: "Enchaîne les signes avec les deux mains (<b>gestes</b> ou G : schéma des signes). " +
+        "La première personne qui montre ses mains " +
         "garde le suivi tant qu'elles restent dans le champ.<br>" +
-        JUTSU_COMBOS.map(([seq, name]) => `<b>${name}</b> : ${seq.join(" → ")}`).join("<br>"),
-  needs: { hands: "multi" },   // jusqu'à 4 mains, on verrouille une personne
+        JUTSU_COMBOS.map(([seq, name], i) => `<b>${name}</b> (${i + 1}) : ${seq.join(" → ")}`).join("<br>") +
+        "<br>Touches 1 à 5 : lancer un jutsu sans les signes.",
+  // jusqu'à 4 mains (on verrouille une personne) ; silhouette et visage seulement
+  // pendant Kage Bunshin / Katon (voir useSeg / useFace)
+  needs: { hands: "multi", segmenter: true, face: true },
 
-  create({ setStatus }) {
-    let knn = null;
+  create({ W, H, setStatus, toggleSigns }) {
+    let model = null;
     setStatus("chargement des signes…");
-    const ready = loadKnn()
-      .then((k) => { knn = k; setStatus(""); })
+    const ready = loadModel()
+      .then((m) => { model = m; setStatus(""); })
       .catch((e) => { console.error(e); setStatus("modèle des signes indisponible"); });
 
     const st = {
       combo: [], lastSign: null, lastSignTime: 0,
-      active: null, jutsuStart: 0, jutsuTick: 0,
-      particles: [], votes: [], slots: [null, null],
+      active: null, jutsuStart: 0,
+      votes: [], slots: [null, null],
       skeleton: true,
       lock: null,
+      jfx: null, lastNow: 0, anchor: null, lastFace: null, lastFaceTime: 0,
     };
+    const cutout = createPersonCutout(W, H);
+    let summon = null;
+    loadSummonImage().then((img) => { summon = img; }).catch(() => {});
+
+    function trigger(name, now) {
+      st.active = name;
+      st.jutsuStart = now;
+      st.jfx = createJutsu(name, { summon });
+    }
 
     function updateCombo(sign, now) {
       if (!sign || sign === "Idle" || sign === st.lastSign) return;
@@ -325,9 +276,7 @@ export default {
       for (const [seq, name] of sorted) {
         const tail = st.combo.slice(-seq.length);
         if (tail.length === seq.length && tail.every((s, i) => s === seq[i])) {
-          st.active = name;
-          st.jutsuStart = now;
-          st.jutsuTick = 0;
+          trigger(name, now);
           st.combo = [];
           st.votes = [];
           break;
@@ -337,15 +286,37 @@ export default {
 
     return {
       ready,
-      controls: [{ id: "skeleton", label: "squelette", title: "Tracés de suivi des mains (S)" }],
-      onControl(id) { if (id === "skeleton") st.skeleton = !st.skeleton; },
+      controls: [
+        ...(toggleSigns ? [{ id: "signs", label: "gestes", title: "Schéma des signes et des combos (G)" }] : []),
+        { id: "skeleton", label: "squelette", title: "Tracés de suivi des mains (S)" },
+      ],
+      onControl(id) {
+        if (id === "skeleton") st.skeleton = !st.skeleton;
+        if (id === "signs") toggleSigns?.();
+      },
       isActive(id) { return id === "skeleton" && st.skeleton; },
-      onKey(k) { if (k === "s") st.skeleton = !st.skeleton; },
+      onKey(k) {
+        if (k === "s") st.skeleton = !st.skeleton;
+        if (k === "g") toggleSigns?.();
+        // 1-5 : déclenche un jutsu directement (essayer les animations sans les signes)
+        const combo = JUTSU_COMBOS[+k - 1];
+        if (combo) trigger(combo[1], st.lastNow);
+      },
       get jutsu() { return st.active; },   // jutsu en cours (lu par cat_ninjutsu)
+      get useSeg() { return !!st.jfx?.needsSeg; },     // segmentation seulement pendant Kage Bunshin
+      get useFace() { return !!st.jfx?.needsFace; },   // visage seulement pendant Katon
       get combo() { return st.combo; },
-      frame({ ctx, source, W, H, u, now, hands }) {
-        ctx.drawImage(source, 0, 0);
+      frame({ ctx, source, W, H, u, now, hands, seg, face: rawFace }) {
         const t = now / 1000;
+        const dt = Math.min(0.1, Math.max(0, t - st.lastNow));
+        st.lastNow = t;
+
+        // secousse de l'écran pendant les jutsus
+        const tj = st.jfx ? t - st.jutsuStart : 0;
+        const shake = st.jfx ? st.jfx.shake(tj) * u : 0;
+        ctx.save();
+        if (shake) ctx.translate((Math.random() * 2 - 1) * shake, (Math.random() * 2 - 1) * shake);
+        ctx.drawImage(source, 0, 0);
 
         // verrou sur une personne (nouvelle personne → on repart de zéro)
         let tracked = null;
@@ -365,8 +336,8 @@ export default {
 
         // prédiction + vote temporel
         let shown = null, conf = 0;
-        if (knn && tracked) {
-          const pred = predict(knn, buildFeatures(tracked, st.slots));
+        if (model && tracked) {
+          const pred = predict(model, buildFeatures(tracked, st.slots));
           conf = pred.conf;
           st.votes.push(pred.sign);
           if (st.votes.length > VOTE_WINDOW) st.votes.shift();
@@ -378,36 +349,26 @@ export default {
           shown = stable || pred.sign;
         }
 
-        // effets
-        const cx = W / 2, cy = H / 2;
-        const elapsed = t - st.jutsuStart;
-        if (st.active && elapsed < EFFECT_DURATION) {
-          const k = st.jutsuTick;
-          switch (st.active) {
-            case "Katon : Goukakyuu no Jutsu":
-              if (k % 2 === 0) spawnFire(st.particles, cx, cy, u);
-              break;
-            case "Kage Bunshin no Jutsu":
-              drawCloneAuras(ctx, cx, cy, k, u);
-              break;
-            case "Chidori":
-              if (k % 3 === 0) spawnLightning(st.particles, cx, cy, u);
-              for (let i = 0; i < 3; i++) drawLightning(ctx, cx, cy, rand(0, W), rand(0, H), u);
-              break;
-            case "Kuchiyose no Jutsu":
-              drawSmokePuff(ctx, cx, cy, k, u);
-              break;
-            case "Doton : Doryuheki":
-              drawEarthWall(ctx, W, H, k, u);
-              break;
-          }
-          drawJutsuName(ctx, st.active, elapsed, W, H, u);
-          st.jutsuTick++;
-        } else if (st.active) {
-          st.active = null;
+        // animation du jutsu, ancrée sur les mains suivies
+        if (st.jfx) {
+          const centers = (tracked || []).map((h) => palmCenterPx(h.px));
+          const target = centers.length
+            ? { x: centers.reduce((a, c) => a + c.x, 0) / centers.length, y: centers.reduce((a, c) => a + c.y, 0) / centers.length }
+            : st.anchor ?? { x: W / 2, y: H * 0.55 };
+          st.anchor = st.anchor ? { x: st.anchor.x + (target.x - st.anchor.x) * 0.3, y: st.anchor.y + (target.y - st.anchor.y) * 0.3 } : target;
+          const face = faceInfo(rawFace, now, st);
+          st.jfx.render({
+            ctx, W, H, u, t: tj, dt,
+            anchor: st.anchor,
+            hand: centers[centers.length - 1] ?? st.anchor,
+            hands: tracked || [],
+            face,
+            cutout: st.jfx.needsSeg ? cutout.update(source, seg) : null,
+          });
+          if (st.jfx.done(tj)) { st.jfx = null; st.active = null; }
         }
+        ctx.restore();
 
-        st.particles = updateParticles(ctx, st.particles, u);
         drawHud(ctx, shown, conf, st.combo, W, H, u);
       },
     };
