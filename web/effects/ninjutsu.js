@@ -2,12 +2,20 @@
  * Ninjutsu — portage de effects/ninjutsu.py
  * ─────────────────────────────────────────
  * Reconnaissance des signes Naruto (réseau de neurones exporté par train_mlp.py)
- * et déclenchement des jutsus sur les vraies séquences.
+ * et déclenchement des jutsus sur les vraies séquences (celles du tuto, seules
+ * annoncées sur le site).
+ *
+ * Raccourcis non annoncés (voir SHORTCUT_*) — « échauffement » = au moins 2 signes
+ * différents reconnus dans les 8 dernières secondes :
+ *   Kage Bunshin : tenir le Serpent (dernier signe du combo) ~1 s
+ *   Katon        : échauffement, puis une main devant la bouche
+ *   Chidori      : échauffement, puis une main qui tient le poignet de l'autre
+ *   Kuchiyose    : échauffement, puis une main plaquée en bas de l'image
+ *   Doton        : échauffement, puis les deux mains plaquées en bas de l'image
  */
 
 import { sans, drawHandSkeleton, createPersonCutout } from "./common.js";
 import { createJutsu } from "./jutsu_fx.js";
-import { loadSummonImage } from "../cats.js";
 
 const MODEL_URL = new URL("../models/signs_mlp", import.meta.url).href;
 
@@ -33,6 +41,18 @@ const GESTURE_DEBOUNCE = 0.5;
 const VOTE_WINDOW      = 7;     // frames pour le vote temporel
 const VOTE_THRESHOLD   = 4;     // confirmations requises
 const LOST_MS          = 700;   // mains suivies hors champ depuis … → on suit quelqu'un d'autre
+
+// raccourcis (voir l'en-tête)
+const SHORTCUT_WINDOW  = 8;     // s : signes récents qui comptent pour l'échauffement
+const SHORTCUT_SIGNS   = 2;     // signes différents requis
+const SHORTCUT_HOLD    = 0.3;   // s : pose tenue avant déclenchement
+const GROUND_HOLD      = 0.5;   // s : mains au sol (plus long : on baisse aussi les mains au repos)
+const SNAKE_HOLD       = 1.0;   // s : Serpent tenu → Kage Bunshin
+const MOUTH_NEAR       = 0.7;   // main à moins de 0,7 largeur de visage de la bouche
+const GROUND_Y         = 0.78;  // paume sous 78 % de la hauteur = « plaquée au sol »
+const WRIST_GRIP       = 0.8;   // paume à moins de 0,8 taille de main du poignet de l'autre…
+const WRIST_BELOW      = 0.25;  // … et plus près du poignet que de la paume (pas mains jointes)
+const HANDS_APART      = 1.3;   // Katon : l'autre main à plus de 1,3 taille de main
 
 
 // ══════════════════════════════════════════════════════════════════════════════
@@ -251,15 +271,51 @@ export default {
       skeleton: true,
       lock: null,
       jfx: null, lastNow: 0, anchor: null, lastFace: null, lastFaceTime: 0,
+      recent: [], hold: null, snakeSince: null,   // raccourcis
     };
     const cutout = createPersonCutout(W, H);
-    let summon = null;
-    loadSummonImage().then((img) => { summon = img; }).catch(() => {});
+    const NAMES = Object.fromEntries(JUTSU_COMBOS.map(([, name]) => [name.split(/[ :]/)[0], name]));
 
     function trigger(name, now) {
       st.active = name;
       st.jutsuStart = now;
-      st.jfx = createJutsu(name, { summon });
+      st.jfx = createJutsu(name);
+      st.recent = [];
+      st.hold = null;
+      st.snakeSince = null;
+    }
+
+    // au moins SHORTCUT_SIGNS signes différents dans la fenêtre
+    const warm = (t) => new Set(st.recent.filter((r) => t - r.t < SHORTCUT_WINDOW).map((r) => r.sign)).size >= SHORTCUT_SIGNS;
+
+    // pose de fin reconnue maintenant (ou null)
+    function shortcutPose(tracked, face, t) {
+      if (!warm(t) || !tracked.length) return null;
+      const P = tracked.map((h) => ({ c: palmCenterPx(h.px), wrist: h.px[0], size: handSize(h.px) }));
+      if (P.length === 2 && P.every((p) => p.c.y > H * GROUND_Y)) return NAMES.Doton;
+      if (P.some((p) => p.c.y > H * GROUND_Y)) return NAMES.Kuchiyose;
+      if (P.length === 2) {
+        const [a, b] = P;
+        const grip = (x, y) => d2(x.c, y.wrist) < y.size * WRIST_GRIP &&
+                               d2(x.c, y.wrist) < d2(x.c, y.c) - y.size * WRIST_BELOW;
+        if (grip(a, b) || grip(b, a)) return NAMES.Chidori;
+      }
+      // une seule main à la bouche, l'autre écartée (pas un signe mains jointes devant le menton)
+      const apart = P.length < 2 || d2(P[0].c, P[1].c) > P[0].size * HANDS_APART;
+      if (face && apart && P.some((p) => d2(p.c, face.mouth) < face.w * MOUTH_NEAR)) return NAMES.Katon;
+      return null;
+    }
+
+    function checkShortcuts(stable, tracked, face, t) {
+      // Serpent tenu → Kage Bunshin
+      if (stable === "Snake") st.snakeSince ??= t;
+      else if (stable) st.snakeSince = null;
+      if (st.snakeSince !== null && t - st.snakeSince > SNAKE_HOLD) return trigger(NAMES.Kage, t);
+
+      const pose = shortcutPose(tracked, face, t);
+      if (!pose) { st.hold = null; return; }
+      if (st.hold?.name !== pose) st.hold = { name: pose, since: t };
+      else if (t - st.hold.since > (pose === NAMES.Katon || pose === NAMES.Chidori ? SHORTCUT_HOLD : GROUND_HOLD)) trigger(pose, t);
     }
 
     function updateCombo(sign, now) {
@@ -268,6 +324,7 @@ export default {
       if (now - st.lastSignTime < GESTURE_DEBOUNCE) return;
 
       st.combo.push(sign);
+      st.recent.push({ sign, t: now });
       st.lastSign = sign;
       st.lastSignTime = now;
 
@@ -302,9 +359,10 @@ export default {
         const combo = JUTSU_COMBOS[+k - 1];
         if (combo) trigger(combo[1], st.lastNow);
       },
-      get jutsu() { return st.active; },   // jutsu en cours (lu par cat_ninjutsu)
+      get jutsu() { return st.active; },
       get useSeg() { return !!st.jfx?.needsSeg; },     // segmentation seulement pendant Kage Bunshin
-      get useFace() { return !!st.jfx?.needsFace; },   // visage seulement pendant Katon
+      // visage pendant Katon, et après l'échauffement (raccourci main devant la bouche)
+      get useFace() { return !!st.jfx?.needsFace || (!st.jfx && warm(st.lastNow)); },
       get combo() { return st.combo; },
       frame({ ctx, source, W, H, u, now, hands, seg, face: rawFace }) {
         const t = now / 1000;
@@ -334,6 +392,8 @@ export default {
           }
         }
 
+        const face = faceInfo(rawFace, now, st);
+
         // prédiction + vote temporel
         let shown = null, conf = 0;
         if (model && tracked) {
@@ -346,6 +406,7 @@ export default {
           const best = Object.keys(counts).reduce((a, b) => (counts[b] > counts[a] ? b : a));
           const stable = counts[best] >= VOTE_THRESHOLD ? best : null;
           updateCombo(stable, t);
+          if (!st.jfx) checkShortcuts(stable, tracked, face, t);
           shown = stable || pred.sign;
         }
 
@@ -356,7 +417,6 @@ export default {
             ? { x: centers.reduce((a, c) => a + c.x, 0) / centers.length, y: centers.reduce((a, c) => a + c.y, 0) / centers.length }
             : st.anchor ?? { x: W / 2, y: H * 0.55 };
           st.anchor = st.anchor ? { x: st.anchor.x + (target.x - st.anchor.x) * 0.3, y: st.anchor.y + (target.y - st.anchor.y) * 0.3 } : target;
-          const face = faceInfo(rawFace, now, st);
           st.jfx.render({
             ctx, W, H, u, t: tj, dt,
             anchor: st.anchor,

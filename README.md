@@ -41,7 +41,7 @@ Sélecteur d'effet dans la barre du bas, `?` pour l'aide, ⟲ caméra avant/arri
 - **Ninjutsu** : la 1re personne qui montre ses mains garde le suivi. Animations (`web/effects/jutsu_fx.js`) :
   Katon = lance-flammes tant que la main reste devant la bouche (visage détecté pendant ce jutsu),
   Kage Bunshin = vrais clones par segmentation, Chidori = éclairs autour de la main, Kuchiyose = sceau
-  + chat invoqué (`summon` dans `web/cats/cats.json`, sinon un chat au hasard), Doton = mur de roche.
+  + crapaud géant invoqué, Doton = mur de roche. Tout se passe sur la cam (pas de panneau chat).
   Touches 1-5 : lancer un jutsu sans les signes. Bouton **gestes** (G) : schéma des signes et combos.
 - Données d'une vidéo étiquetée : `python video_to_csv.py --video clip.mp4 --labels data/clip.labels.csv
   --out data/clip.csv` puis `python train_mlp.py --extra data/clip.csv` ; schémas : `python export_sign_diagrams.py`
@@ -52,8 +52,8 @@ Sélecteur d'effet dans la barre du bas, `?` pour l'aide, ⟲ caméra avant/arri
   rendue image par image (son d'origine gardé) et téléchargeable en MP4 — tout en local (Mediabunny + WebCodecs)
 - Local : `python -m http.server 8000` puis http://localhost:8000/web/
 - **Onglets** : Effets (les 5 effets) · **Memes** (un chat réagit à tes expressions et gestes) ·
-  **Ninjutsu** (un chat apparaît quand un jutsu est réussi). Les modes chat affichent cam | chat
-  côte à côte (empilés en portrait) ; ● vidéo et ◉ photo (touche `P`) capturent le montage.
+  **Ninjutsu** (effets plein écran sur la cam). Memes affiche cam | chat côte à côte (empilés en
+  portrait) ; ● vidéo et ◉ photo (touche `P`) capturent le montage.
   Images dans `web/cats/` (voir `web/cats/README.md`). MediaPipe tasks-vision 1.2.3 :
   FaceLandmarker (blendshapes) + GestureRecognizer (pouce, V, index levé, main ouverte, poing, ILoveYou).
   Memes : calibrage sur le visage neutre au 1er lancement (gardé dans le navigateur), bouton

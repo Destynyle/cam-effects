@@ -31,14 +31,14 @@ de MediaPipe (score ≥ 0,6), plus fiable que des règles sur la position des do
 | `scream` | bouche grande ouverte |
 | `laugh` | sourire + bouche ouverte |
 | `shocked` | bouche entrouverte + sourcils levés |
-| `gigachad` | « Chad face » : sourcils froncés + yeux plissés, bouche fermée, mâchoire en avant ou lèvres pincées / en avant ou narines plissées |
+| `gigachad` | sourcils froncés, bouche fermée |
 | `eww` | grimace de dégoût (nez plissé / lèvre du haut relevée) |
 | `kiss` | lèvres en bisou |
 | `puff` | joues gonflées |
 | `wink` | clin d'œil |
 | `sleep` | yeux fermés ~1 s |
 | `side_eye` | regard sur le côté |
-| `angry` | sourcils froncés |
+| `angry` | sourcils froncés + bouche ouverte ou coins de la bouche vers le bas |
 | `hehe` | sourire + tête légèrement tournée sur le côté |
 | `smile` | sourire face caméra |
 | `sad` | coins de la bouche vers le bas ou lèvres pincées |
@@ -46,8 +46,3 @@ de MediaPipe (score ≥ 0,6), plus fiable que des règles sur la position des do
 | `tilt` | tête penchée |
 | `neutral` | visage, rien de spécial |
 | `nobody` | pas de visage |
-
-## Ninjutsu
-
-`ninja_idle` (en attente), puis un chat par jutsu réussi :
-`jutsu_katon`, `jutsu_kage_bunshin`, `jutsu_chidori`, `jutsu_kuchiyose`, `jutsu_doton`.

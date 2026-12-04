@@ -1,6 +1,6 @@
 /*
- * Chats — images du panneau de droite (modes Memes et Ninjutsu)
- * ─────────────────────────────────────────────────────────────
+ * Chats — images du panneau de droite (mode Memes)
+ * ──────────────────────────────────────────────────
  * web/cats/cats.json relie chaque état à un fichier de web/cats/ :
  *   { "scream": "scream.jpg", "neutral": "neutre.png", … }
  * Fichier absent ou illisible → carte de remplacement qui indique le nom attendu.
@@ -138,18 +138,4 @@ export function createCatPanel() {
   }
 
   return { ready, show, draw, preload, has, get current() { return current; } };
-}
-
-// image pour l'invocation (Kuchiyose) : "summon" dans cats.json, sinon un chat
-// des memes au hasard ; résout null si aucune image ne se charge
-export async function loadSummonImage() {
-  const manifest = await loadManifest();
-  const ids = manifest.summon ? ["summon"]
-    : Object.keys(manifest).filter((id) => !id.startsWith("ninja_") && !id.startsWith("jutsu_"));
-  for (const id of ids.sort(() => Math.random() - 0.5)) {
-    const img = new Image();
-    img.src = new URL(manifest[id], DIR).href;
-    try { await img.decode(); return img; } catch { /* fichier absent : suivant */ }
-  }
-  return null;
 }

@@ -31,11 +31,8 @@ const T = {
   sneer: 0.35,         // noseSneer (nez plissé, dégoût)
   upperLip: 0.45,      // mouthUpperUp (lèvre du haut relevée)
   press: 0.45,         // mouthPress / mouthRollLower (lèvres pincées)
-  chadBrows: 0.3,      // gigachad : browDown
-  chadSquint: 0.3,     // gigachad : eyeSquint (regard plissé)
-  chadJaw: 0.2,        // gigachad : jawForward (mâchoire en avant)
-  chadLips: 0.3,       // gigachad : lèvres pincées / en avant, narines plissées
-  closed: 0.15,        // jawOpen max : bouche fermée
+  chadBrows: 0.3,      // gigachad : browDown (sourcils froncés)
+  closed: 0.2,         // jawOpen max : bouche fermée
   sleepMs: 700,        // yeux fermés depuis …
   gesture: 0.6,        // score minimum du modèle de gestes
 };
@@ -164,11 +161,9 @@ const MEMES = [
   { id: "laugh",    label: "MDR",              test: ({ face }) => face && pair(face.b, "mouthSmile") > T.smile && face.b.jawOpen > T.laughJaw },
   { id: "shocked",  label: "Choqué",           test: ({ face }) => face && face.b.jawOpen > T.shockedJaw &&
       (face.b.browInnerUp > T.browsUp || pair(face.b, "browOuterUp") > T.browsUp) },
-  // « Chad face » : sourcils bas, regard plissé, bouche fermée, mâchoire/lèvres crispées
+  // « Chad face » : sourcils froncés, bouche fermée, sans moue boudeuse
   { id: "gigachad", label: "Gigachad",         test: ({ face }) => face && face.b.jawOpen < T.closed &&
-      pair(face.b, "browDown") > T.chadBrows && pair(face.b, "eyeSquint") > T.chadSquint &&
-      (face.b.jawForward > T.chadJaw || face.b.mouthPucker > T.chadLips ||
-       pair(face.b, "mouthPress") > T.chadLips || pair(face.b, "noseSneer") > T.chadLips) },
+      pair(face.b, "browDown") > T.chadBrows && pair(face.b, "mouthFrown") < T.frown },
   { id: "eww",      label: "Beurk",            test: ({ face }) => face &&
       (pair(face.b, "noseSneer") > T.sneer || pair(face.b, "mouthUpperUp") > T.upperLip) },
   { id: "kiss",     label: "Bisou",            test: ({ face }) => face && face.b.mouthPucker > T.pucker },
@@ -180,7 +175,8 @@ const MEMES = [
   { id: "side_eye", label: "Side eye",         test: ({ face }) => face && (
       (face.b.eyeLookOutLeft > T.sideEye && face.b.eyeLookInRight > T.sideEye) ||
       (face.b.eyeLookInLeft > T.sideEye && face.b.eyeLookOutRight > T.sideEye)) },
-  { id: "angry",    label: "Énervé",           test: ({ face }) => face && pair(face.b, "browDown") > T.browsDown },
+  { id: "angry",    label: "Énervé",           test: ({ face }) => face && pair(face.b, "browDown") > T.browsDown &&
+      (face.b.jawOpen >= T.closed || pair(face.b, "mouthFrown") >= T.frown) },
   { id: "hehe",     label: "Hehe",             test: ({ face }) => face && pair(face.b, "mouthSmile") > T.smile && Math.abs(face.yaw) > T.yaw },
   { id: "smile",    label: "Sourire",          test: ({ face }) => face && pair(face.b, "mouthSmile") > T.smile },
   { id: "sad",      label: "Bof",              test: ({ face }) => face && (pair(face.b, "mouthFrown") > T.frown ||

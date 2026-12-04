@@ -307,9 +307,59 @@ function kageBunshin() {
 
 
 // ══════════════════════════════════════════════════════════════════════════════
-// Kuchiyose no Jutsu — sceau au sol, explosion de fumée, un chat invoqué
+// Kuchiyose no Jutsu — sceau au sol, explosion de fumée, un crapaud géant invoqué
 // ══════════════════════════════════════════════════════════════════════════════
-function kuchiyose({ summon }) {
+// crapaud dessiné, pattes au sol en (cx, gy), hauteur h ; blink 0..1 = paupières
+function drawToad(ctx, cx, gy, h, u, blink) {
+  const w = h * 1.35;
+  const by = gy - h * 0.42;                       // centre du corps
+  ctx.save();
+  ctx.lineWidth = Math.max(2, h * 0.012);
+  ctx.strokeStyle = "rgba(40,20,10,.9)";
+  // pattes avant
+  ctx.fillStyle = "#b9642a";
+  for (const s of [-1, 1]) {
+    ctx.beginPath();
+    ctx.ellipse(cx + s * w * 0.3, gy - h * 0.06, w * 0.13, h * 0.07, 0, 0, Math.PI * 2);
+    ctx.fill(); ctx.stroke();
+  }
+  // corps
+  const g = ctx.createRadialGradient(cx, by - h * 0.15, h * 0.05, cx, by, w * 0.6);
+  g.addColorStop(0, "#e08a3c"); g.addColorStop(0.7, "#b4552a"); g.addColorStop(1, "#6e2f17");
+  ctx.fillStyle = g;
+  ctx.beginPath(); ctx.ellipse(cx, by, w * 0.5, h * 0.4, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+  // ventre
+  ctx.fillStyle = "rgba(250,215,150,.85)";
+  ctx.beginPath(); ctx.ellipse(cx, by + h * 0.17, w * 0.3, h * 0.2, 0, 0, Math.PI * 2); ctx.fill();
+  // taches
+  ctx.fillStyle = "rgba(90,35,15,.45)";
+  for (const [dx, dy, r] of [[-0.3, -0.12, 0.05], [0.28, -0.05, 0.06], [-0.18, 0.05, 0.035], [0.36, 0.12, 0.04], [-0.38, 0.1, 0.03]]) {
+    ctx.beginPath(); ctx.arc(cx + dx * w, by + dy * h, r * w, 0, Math.PI * 2); ctx.fill();
+  }
+  // bouche
+  ctx.lineWidth = Math.max(2, h * 0.018);
+  ctx.beginPath();
+  ctx.moveTo(cx - w * 0.36, by - h * 0.02);
+  ctx.quadraticCurveTo(cx, by + h * 0.1, cx + w * 0.36, by - h * 0.02);
+  ctx.stroke();
+  // yeux sur le dessus de la tête
+  for (const s of [-1, 1]) {
+    const ex = cx + s * w * 0.22, ey = by - h * 0.33, er = h * 0.12;
+    ctx.fillStyle = "#c86a30";
+    ctx.beginPath(); ctx.arc(ex, ey, er * 1.25, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = "#ffd23c";
+    ctx.beginPath(); ctx.arc(ex, ey, er, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "#111";
+    ctx.beginPath(); ctx.ellipse(ex, ey, er * 0.7, er * 0.22, 0, 0, Math.PI * 2); ctx.fill();
+    if (blink > 0) {                                // paupière
+      ctx.fillStyle = "#b4552a";
+      ctx.beginPath(); ctx.rect(ex - er * 1.1, ey - er * 1.1, er * 2.2, er * 2.2 * blink); ctx.fill();
+    }
+  }
+  ctx.restore();
+}
+
+function kuchiyose() {
   const smoke = new Particles();
   let burst = false, gone = false;
   const rays = Array.from({ length: 10 }, (_, i) => (i / 10) * Math.PI * 2 + rand(-0.15, 0.15));
@@ -335,16 +385,17 @@ function kuchiyose({ summon }) {
         }
         ctx.restore();
       }
-      // l'invocation sort du sol
-      if (summon && t > 0.95) {
+      // le crapaud sort du sol
+      if (t > 0.95) {
         const k = easeBack((t - 0.95) / 0.6), out = t > 4.0 ? 1 - (t - 4.0) / 0.3 : 1;
-        const h = H * 0.55 * k, w = h * (summon.naturalWidth / summon.naturalHeight);
+        const h = Math.min(H * 0.6, W * 0.45) * k;
         if (h > 1 && out > 0) {
           ctx.save();
           ctx.globalAlpha = clamp01(out);
           ctx.beginPath(); ctx.rect(0, 0, W, gy + ry); ctx.clip();    // pas sous le sceau
           ctx.shadowColor = "#c58bff"; ctx.shadowBlur = 24 * u;
-          ctx.drawImage(summon, gx - w / 2, gy - h, w, h);
+          const blink = window01(t, 2.6, 2.7, 2.75, 2.85);
+          drawToad(ctx, gx, gy + ry * 0.5, h, u, blink);
           ctx.restore();
         }
       }
