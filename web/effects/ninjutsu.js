@@ -7,11 +7,13 @@
  *
  * Raccourcis non annoncés (voir SHORTCUT_*) — « échauffement » = au moins 2 signes
  * différents reconnus dans les 8 dernières secondes :
- *   Kage Bunshin : tenir le Serpent (dernier signe du combo) ~1 s
+ *   Kage Bunshin : échauffement, puis tenir le Serpent (dernier signe du combo) ~1 s
+ *                  (Serpent en 1er signe = début du Katon officiel → ignoré)
  *   Katon        : échauffement, puis une main devant la bouche
  *   Chidori      : échauffement, puis une main qui tient le poignet de l'autre
- *   Kuchiyose    : échauffement, puis une main plaquée en bas de l'image
- *   Doton        : échauffement, puis les deux mains plaquées en bas de l'image
+ *   Kuchiyose    : échauffement, puis une main plaquée vers le bas de l'image
+ *   Doton        : échauffement, puis les deux mains plaquées vers le bas
+ * (plaquer = descendre vite, mains séparées : les signes se font mains jointes)
  */
 
 import { sans, drawHandSkeleton, createPersonCutout } from "./common.js";
@@ -41,15 +43,19 @@ const GESTURE_DEBOUNCE = 0.5;
 const VOTE_WINDOW      = 7;     // frames pour le vote temporel
 const VOTE_THRESHOLD   = 4;     // confirmations requises
 const LOST_MS          = 700;   // mains suivies hors champ depuis … → on suit quelqu'un d'autre
+const COMBO_SLACK      = 2;     // signes parasites tolérés dans un combo (transitions mal lues)
 
 // raccourcis (voir l'en-tête)
 const SHORTCUT_WINDOW  = 8;     // s : signes récents qui comptent pour l'échauffement
 const SHORTCUT_SIGNS   = 2;     // signes différents requis
-const SHORTCUT_HOLD    = 0.3;   // s : pose tenue avant déclenchement
+const SHORTCUT_HOLD    = 0.5;   // s : main devant la bouche tenue avant déclenchement
 const GROUND_HOLD      = 0.5;   // s : mains au sol (plus long : on baisse aussi les mains au repos)
+const GRIP_HOLD        = 0.6;   // s : poignet tenu (plus long : les mains se croisent entre deux signes)
 const SNAKE_HOLD       = 1.0;   // s : Serpent tenu → Kage Bunshin
 const MOUTH_NEAR       = 0.7;   // main à moins de 0,7 largeur de visage de la bouche
 const GROUND_Y         = 0.78;  // paume sous 78 % de la hauteur = « plaquée au sol »
+const SLAM_FROM_Y      = 0.65;  // … en venant d'au-dessus de 65 % …
+const SLAM_MS          = 700;   // … il y a moins de 0,7 s
 const WRIST_GRIP       = 0.8;   // paume à moins de 0,8 taille de main du poignet de l'autre…
 const WRIST_BELOW      = 0.25;  // … et plus près du poignet que de la paume (pas mains jointes)
 const HANDS_APART      = 1.3;   // Katon : l'autre main à plus de 1,3 taille de main
@@ -113,6 +119,15 @@ function normalizeHand(lm) {
   const out = [];
   for (const p of lm) out.push((p.x - w.x) / dist, (p.y - w.y) / dist, (p.z - w.z) / dist);
   return out;
+}
+
+// seq lue dans l'ordre à la fin de combo (dernier signe compris), parasites tolérés
+function matches(combo, seq) {
+  if (combo[combo.length - 1] !== seq[seq.length - 1]) return false;
+  const tail = combo.slice(-(seq.length + COMBO_SLACK));
+  let i = 0;
+  for (const s of tail) if (s === seq[i]) i++;
+  return i === seq.length;
 }
 
 const palmCenterX = (lm) => [0, 5, 9, 13, 17].reduce((s, i) => s + lm[i].x, 0) / 5;
@@ -271,7 +286,7 @@ export default {
       skeleton: true,
       lock: null,
       jfx: null, lastNow: 0, anchor: null, lastFace: null, lastFaceTime: 0,
-      recent: [], hold: null, snakeSince: null,   // raccourcis
+      recent: [], hold: null, snakeSince: null, palmHist: [],   // raccourcis
     };
     const cutout = createPersonCutout(W, H);
     const NAMES = Object.fromEntries(JUTSU_COMBOS.map(([, name]) => [name.split(/[ :]/)[0], name]));
@@ -285,15 +300,20 @@ export default {
       st.snakeSince = null;
     }
 
-    // au moins SHORTCUT_SIGNS signes différents dans la fenêtre
-    const warm = (t) => new Set(st.recent.filter((r) => t - r.t < SHORTCUT_WINDOW).map((r) => r.sign)).size >= SHORTCUT_SIGNS;
+    // au moins SHORTCUT_SIGNS signes différents dans la fenêtre (hors Serpent tenu en cours)
+    const warm = (t, except = null) => new Set(st.recent
+      .filter((r) => t - r.t < SHORTCUT_WINDOW && r.sign !== except).map((r) => r.sign)).size >= SHORTCUT_SIGNS;
 
     // pose de fin reconnue maintenant (ou null)
     function shortcutPose(tracked, face, t) {
       if (!warm(t) || !tracked.length) return null;
       const P = tracked.map((h) => ({ c: palmCenterPx(h.px), wrist: h.px[0], size: handSize(h.px) }));
-      if (P.length === 2 && P.every((p) => p.c.y > H * GROUND_Y)) return NAMES.Doton;
-      if (P.some((p) => p.c.y > H * GROUND_Y)) return NAMES.Kuchiyose;
+      const apart = P.length < 2 || d2(P[0].c, P[1].c) > P[0].size * HANDS_APART;
+      // plaquées : basses maintenant, et une main était encore haute il y a peu
+      const slamming = st.hold?.name === NAMES.Doton || st.hold?.name === NAMES.Kuchiyose;   // déjà en cours
+      const slam = apart && (slamming || st.palmHist.some((e) => t * 1000 - e.t < SLAM_MS && e.y < H * SLAM_FROM_Y));
+      if (slam && P.length === 2 && P.every((p) => p.c.y > H * GROUND_Y)) return NAMES.Doton;
+      if (slam && P.some((p) => p.c.y > H * GROUND_Y)) return NAMES.Kuchiyose;
       if (P.length === 2) {
         const [a, b] = P;
         const grip = (x, y) => d2(x.c, y.wrist) < y.size * WRIST_GRIP &&
@@ -301,21 +321,24 @@ export default {
         if (grip(a, b) || grip(b, a)) return NAMES.Chidori;
       }
       // une seule main à la bouche, l'autre écartée (pas un signe mains jointes devant le menton)
-      const apart = P.length < 2 || d2(P[0].c, P[1].c) > P[0].size * HANDS_APART;
       if (face && apart && P.some((p) => d2(p.c, face.mouth) < face.w * MOUTH_NEAR)) return NAMES.Katon;
       return null;
     }
 
     function checkShortcuts(stable, tracked, face, t) {
-      // Serpent tenu → Kage Bunshin
+      // hauteur des paumes (pour détecter un geste plaqué vers le bas)
+      for (const h of tracked) st.palmHist.push({ t: t * 1000, y: palmCenterPx(h.px).y });
+      while (st.palmHist.length && t * 1000 - st.palmHist[0].t > SLAM_MS) st.palmHist.shift();
+
+      // Serpent tenu après d'autres signes → Kage Bunshin
       if (stable === "Snake") st.snakeSince ??= t;
       else if (stable) st.snakeSince = null;
-      if (st.snakeSince !== null && t - st.snakeSince > SNAKE_HOLD) return trigger(NAMES.Kage, t);
+      if (st.snakeSince !== null && t - st.snakeSince > SNAKE_HOLD && warm(t, "Snake")) return trigger(NAMES.Kage, t);
 
       const pose = shortcutPose(tracked, face, t);
       if (!pose) { st.hold = null; return; }
       if (st.hold?.name !== pose) st.hold = { name: pose, since: t };
-      else if (t - st.hold.since > (pose === NAMES.Katon || pose === NAMES.Chidori ? SHORTCUT_HOLD : GROUND_HOLD)) trigger(pose, t);
+      else if (t - st.hold.since > (pose === NAMES.Katon ? SHORTCUT_HOLD : pose === NAMES.Chidori ? GRIP_HOLD : GROUND_HOLD)) trigger(pose, t);
     }
 
     function updateCombo(sign, now) {
@@ -328,11 +351,11 @@ export default {
       st.lastSign = sign;
       st.lastSignTime = now;
 
-      // les combos les plus longs d'abord
+      // les combos les plus longs d'abord ; la séquence doit finir sur le dernier signe
+      // et se lire dans l'ordre, avec jusqu'à COMBO_SLACK signes parasites intercalés
       const sorted = [...JUTSU_COMBOS].sort((a, b) => b[0].length - a[0].length);
       for (const [seq, name] of sorted) {
-        const tail = st.combo.slice(-seq.length);
-        if (tail.length === seq.length && tail.every((s, i) => s === seq[i])) {
+        if (matches(st.combo, seq)) {
           trigger(name, now);
           st.combo = [];
           st.votes = [];
