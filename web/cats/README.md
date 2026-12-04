@@ -19,9 +19,12 @@ L'image est affichée en entier dans un carré (fond = version floutée de l'ima
 | `oops` | main ou doigts sur la bouche |
 | `thinking` | pouce ou index au menton |
 | `hands_up` | deux mains ouvertes au-dessus de la tête |
+| `phone` | 🤙 pouce + auriculaire tendus |
 | `thumbs_up` / `thumbs_down` | pouce levé / baissé |
+| `middle_finger` | majeur seul levé |
 | `pointing` | index levé seul ("akshually") |
-| `peace` | V avec index + majeur |
+| `peace` | index + majeur levés et écartés (V) |
+| `yo` | index + majeur levés et collés |
 | `love` | signe « I love you » (pouce + index + auriculaire) |
 | `fist` | poing fermé |
 | `hi` | main ouverte, 5 doigts |

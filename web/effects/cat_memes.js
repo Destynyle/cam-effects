@@ -35,6 +35,7 @@ const T = {
   closed: 0.2,         // jawOpen max : bouche fermée
   sleepMs: 700,        // yeux fermés depuis …
   gesture: 0.6,        // score minimum du modèle de gestes
+  vSpread: 1.6,        // V : écart des bouts index/majeur > 1,6 × écart des jointures → peace (sinon collés → yo)
 };
 const CALIB_FRAMES = 50;   // ~2 s de visage neutre pour la référence
 const CALIB_KEY = "cat_memes.neutral";
@@ -120,6 +121,11 @@ const pair = (b, name) => (b[`${name}Left`] + b[`${name}Right`]) / 2;
 // geste reconnu par le modèle ; sans modèle (h.gesture undefined) → règle géométrique
 const gest = (h, name, fallback) => (h.gesture !== undefined ? h.gesture === name : fallback(h));
 
+// index + majeur levés, annulaire + auriculaire repliés ; spread = doigts écartés
+const twoFingers = (h) => gest(h, "Victory", () => false) ||
+  (h.fingers[1] && h.fingers[2] && !h.fingers[3] && !h.fingers[4]);
+const fingersSpread = (h) => dist(h.px[8], h.px[12]) > dist(h.px[5], h.px[9]) * T.vSpread;
+
 // ── États (ordre = priorité) ─────────────────────────────────────────────────
 // test(c) : c = { face, hands, now, eyesClosedSince }
 const MEMES = [
@@ -143,14 +149,20 @@ const MEMES = [
       h.center.y < face.box.y0 && h.count >= 4) },
 
   // gestes seuls
+  // 🤙 pouce + auriculaire (avant pouce levé / love : le modèle peut les confondre)
+  { id: "phone",       label: "Appelle-moi", test: ({ hands }) => hands.some((h) =>
+      h.fingers[0] && h.fingers[4] && !h.fingers[1] && !h.fingers[2] && !h.fingers[3]) },
   { id: "thumbs_up",   label: "Pouce levé",  test: ({ hands }) => hands.some((h) =>
       gest(h, "Thumb_Up", (h) => h.thumbUp && h.count === 1)) },
   { id: "thumbs_down", label: "Pouce baissé", test: ({ hands }) => hands.some((h) =>
       gest(h, "Thumb_Down", (h) => h.thumbDown && h.count === 1)) },
+  // majeur seul levé (le modèle de gestes n'a pas cette classe → géométrie)
+  { id: "middle_finger", label: "Doigt",     test: ({ hands }) => hands.some((h) =>
+      h.fingers[2] && !h.fingers[1] && !h.fingers[3] && !h.fingers[4]) },
   { id: "pointing",    label: "Akshually",   test: ({ hands }) => hands.some((h) =>
       gest(h, "Pointing_Up", (h) => h.fingers[1] && !h.fingers[2] && !h.fingers[3] && !h.fingers[4] && h.px[8].y < h.px[5].y - h.palm * 0.5)) },
-  { id: "peace",       label: "Peace",       test: ({ hands }) => hands.some((h) =>
-      gest(h, "Victory", (h) => h.fingers[1] && h.fingers[2] && !h.fingers[3] && !h.fingers[4])) },
+  { id: "peace",       label: "Peace",       test: ({ hands }) => hands.some((h) => twoFingers(h) && fingersSpread(h)) },
+  { id: "yo",          label: "Yo man",      test: ({ hands }) => hands.some((h) => twoFingers(h) && !fingersSpread(h)) },
   { id: "love",        label: "Love",        test: ({ hands }) => hands.some((h) => h.gesture === "ILoveYou") },
   { id: "fist",        label: "Poing",       test: ({ hands }) => hands.some((h) => h.gesture === "Closed_Fist") },
   { id: "hi",          label: "Coucou",      test: ({ hands }) => hands.some((h) =>
