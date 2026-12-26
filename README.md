@@ -60,7 +60,7 @@ Sélecteur d'effet dans la barre du bas, `?` pour l'aide, ⟲ caméra avant/arri
   « calibrer » ou touche `c` pour recommencer — les scores deviennent relatifs à ta tête au repos.
 - **2027** (`web/effects/new_year.js`) : « 2026 » en haut, un 6 plein et un 7 vide au-dessus des deux mains ;
   le geste « 6 7 » (mains qui montent/descendent en alternance) transvase le 6 dans le 7 et change 2026 en 2027,
-  puis BONNE ANNÉE + feux d'artifice. `R` : recommencer. Lien direct : `?effect=new_year_67`
+  puis BONNE ANNÉE + feux d'artifice ; les mains en tirent aussi (geste vers le haut = tir immédiat). `R` : recommencer. Lien direct : `?effect=new_year_67`
 - Différence : `multi_clone` web utilise la segmentation de personne → pas de calibration du fond
 
 ---

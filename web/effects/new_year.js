@@ -198,6 +198,9 @@ function createParticles() {
       }
       parts.push({ kind: "flash", x, y, life: 1, decay: 0.08, r: 60 * u, col });
     },
+    rocketFrom(x, y, vx, vy, targetY) {   // fusée tirée depuis une main
+      parts.push({ kind: "rocket", x, y, vx, vy, life: 1, decay: 0, col: pick(FESTIVE), targetY });
+    },
     rocket(W, H, u) {
       parts.push({ kind: "rocket", x: rand(W * 0.15, W * 0.85), y: H + 5, vx: rand(-0.6, 0.6) * u, vy: -rand(9, 12) * u,
                    life: 1, decay: 0, col: pick(FESTIVE), targetY: rand(H * 0.12, H * 0.45) });
@@ -237,7 +240,11 @@ function createParticles() {
         if (p.kind === "spark") { p.vy += 0.07 * u; p.vx *= 0.975; p.vy *= 0.975; }
         else if (p.kind === "drop") p.vy += 0.25 * u;
         else if (p.kind === "confetti") { p.rot += p.vr; p.vx += Math.sin(t * 3 + i) * 0.03 * u; }
-        else if (p.kind === "rocket" && p.y <= p.targetY) { this.burst(p.x, p.y, u, 90); p.life = 0; }
+        else if (p.kind === "rocket") {
+          if (p.y <= p.targetY) { this.burst(p.x, p.y, u, 90); p.life = 0; }
+          else if (Math.random() < 0.7) parts.push({ kind: "drop", x: p.x, y: p.y, vx: rand(-0.6, 0.6) * u, vy: rand(0, 1) * u,
+                                                    life: 0.8, decay: 0.05, r: rand(1, 2.2) * u });
+        }
         if (p.life <= 0 || p.y > H + 30 * u) parts.splice(i, 1);
       }
 
@@ -252,8 +259,8 @@ function createParticles() {
           g.addColorStop(0, rgba([255, 255, 255], p.life * 0.8)); g.addColorStop(1, rgba(p.col, 0));
           ctx.fillStyle = g; circle(ctx, p.x, p.y, p.r * (2 - p.life)); ctx.fill();
         } else if (p.kind === "rocket") {
-          ctx.fillStyle = rgba(GOLD_LIGHT, 1); circle(ctx, p.x, p.y, 2.5 * u); ctx.fill();
-          ctx.strokeStyle = rgba(GOLD, 0.5); ctx.lineWidth = 2 * u;
+          ctx.fillStyle = rgba(GOLD_LIGHT, 1); circle(ctx, p.x, p.y, 3.5 * u); ctx.fill();
+          ctx.strokeStyle = rgba(GOLD, 0.7); ctx.lineWidth = 3 * u;
           ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(p.x - p.vx * 4, p.y - p.vy * 4); ctx.stroke();
         } else if (p.kind === "glitter") {
           const tw = 0.5 + 0.5 * Math.sin(t * 6 + p.ph);
@@ -311,7 +318,7 @@ export default {
   label: "2026 → 2027",
   help: "Montre tes deux mains, paumes vers le haut : un 6 rempli d'or sur une main, un 7 vide sur l'autre.<br>" +
         "Fais le geste <b>6 7</b> (les mains montent et descendent en alternance) pour verser l'or du 6 dans le 7 " +
-        "et passer en 2027 ! R pour recommencer.",
+        "et passer en 2027 ! Ensuite, lance tes mains vers le haut pour tirer des feux d'artifice. R pour recommencer.",
   needs: { hands: true },
 
   create() {
@@ -324,6 +331,7 @@ export default {
       Object.assign(st, {
         progress: 0, shown: 0, prev: null, pumping: 0, flow: 0, doneAt: 0, dropAcc: 0,
         lastPos: null, handsAlpha: 0, relDir: 0, relAcc: 0,
+        launch: [],   // par main (gauche → droite) : { prev, next } pour les tirs de feux d'artifice
       });
       fx_.reset();
     }
@@ -485,7 +493,33 @@ export default {
           ctx.shadowBlur = 0;
         }
 
-        // ── fête ──
+        // ── fête : les mains tirent des feux d'artifice ──
+        if (done) {
+          list.forEach(({ c, size }, i) => {
+            const L = st.launch[i] || (st.launch[i] = { prev: null, next: 0 });
+            const vy = L.prev ? (c.y - L.prev.y) / size : 0, vx = L.prev ? (c.x - L.prev.x) / size : 0;
+            L.prev = { x: c.x, y: c.y };
+            // paume lumineuse
+            ctx.save();
+            ctx.globalCompositeOperation = "lighter";
+            const r = size * (0.9 + 0.1 * Math.sin(t * 8 + i));
+            const g = ctx.createRadialGradient(c.x, c.y, 0, c.x, c.y, r);
+            g.addColorStop(0, rgba(GOLD_LIGHT, 0.55)); g.addColorStop(1, rgba(GOLD, 0));
+            ctx.fillStyle = g; circle(ctx, c.x, c.y, r); ctx.fill();
+            ctx.restore();
+            if (Math.random() < 0.4) fx_.sparkle(c.x, c.y, u, 1, size * 0.4);
+            // lancer vers le haut = tir immédiat ; sinon une fusée de temps en temps
+            const flick = vy < -0.06;
+            if (t > L.next && (flick || t > L.next + 0.9)) {
+              const speed = rand(9, 12) * u * (flick ? 1.2 : 1);
+              fx_.rocketFrom(c.x, c.y, Math.max(-4, Math.min(4, vx * 40)) * u + rand(-0.8, 0.8) * u, -speed,
+                             Math.max(H * 0.08, c.y - rand(H * 0.3, H * 0.6)));
+              fx_.splash(c.x, c.y, u, 6);
+              L.next = t + (flick ? 0.25 : rand(0.6, 1.2));
+            }
+          });
+          st.launch.length = list.length;
+        }
         fx_.update(ctx, W, H, u, t, done);
         if (done) {
           const k = clamp01((t - st.doneAt) / 0.6);
