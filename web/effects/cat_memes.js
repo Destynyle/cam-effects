@@ -8,7 +8,7 @@
  * aucun état actif → panneau vide.
  */
 
-import { sans, mono, circle, drawHandSkeleton, drawFaceSkeleton } from "./common.js";
+import { sans, mono, circle, drawHandSkeleton, drawFaceSkeleton, extendedFingers } from "./common.js";
 import { createCatPanel } from "../cats.js";
 import { FACE_CONTOURS } from "../mediapipe.js";
 
@@ -70,11 +70,8 @@ const avg = (pts) => ({ x: pts.reduce((s, p) => s + p.x, 0) / pts.length, y: pts
 function handInfo({ px, gesture }) {
   const palm = dist(px[0], px[9]) || 1;
   const center = avg([0, 5, 9, 13, 17].map((i) => px[i]));
-  // doigt tendu : bout plus loin du poignet que l'articulation du milieu
-  const ext = (tip, pip) => dist(px[0], px[tip]) > dist(px[0], px[pip]) * 1.12;
-  const thumb = dist(px[4], px[5]) > palm * 0.55 &&
-                dist(px[2], px[4]) > 0.8 * (dist(px[2], px[3]) + dist(px[3], px[4]));
-  const fingers = [thumb, ext(8, 6), ext(12, 10), ext(16, 14), ext(20, 18)];
+  const fingers = extendedFingers(px);
+  const thumb = fingers[0];
   const others = [5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20].map((i) => px[i].y);
   return {
     px, palm, center, fingers,

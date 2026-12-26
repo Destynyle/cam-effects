@@ -9,7 +9,7 @@ La version web (`web/`) est la partie vivante du projet ; la version Python (`ma
 - **Un effet = un module.** Tout ce qui est propre à un effet vit dans son fichier,
   pas dans `app.js`. Le noyau ne connaît que l'interface décrite en tête de `web/app.js`.
 - **Réutiliser avant d'écrire.** Regarder d'abord `web/effects/common.js` : mains
-  (`palmCenter`, `handSize`, `drawHandSkeleton`, `HAND_CONNECTIONS`, `FINGERTIPS`),
+  (`palmCenter`, `handSize`, `extendedFingers`, `drawHandSkeleton`, `HAND_CONNECTIONS`, `FINGERTIPS`),
   dessin (`circle`, `line`, `glow`, `rgb`, `sans`, `mono`), maths (`rand`, `randInt`,
   `clamp01`, `approach`, `pick`), segmentation (`createPersonCutout`).
 - **Pas de copier-coller entre effets.** Un utilitaire qui sert à deux effets monte

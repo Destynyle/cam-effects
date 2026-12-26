@@ -151,7 +151,7 @@ export function detectGestures(canvas) {
   return toHands(models.gestures.recognizeForVideo(canvas, timestamp()), canvas.width, canvas.height);
 }
 
-// visage le plus proche du centre de l'image → { lm, px, blend: { jawOpen: 0.8, … }, others } ou null
+// visage le plus proche du centre de l'image → { lm, px, blend: { jawOpen: 0.8, … }, others, all } ou null
 // others = centres (pixels) des autres visages, pour attribuer les mains à la bonne personne
 export function detectFace(canvas) {
   const res = models.face.detectForVideo(canvas, timestamp());
@@ -166,7 +166,10 @@ export function detectFace(canvas) {
   const blend = {};
   for (const c of res.faceBlendshapes?.[best]?.categories ?? []) blend[c.categoryName] = c.score;
   const others = faces.filter((_, i) => i !== best).map((f) => ({ x: f[1].x * W, y: f[1].y * H }));
-  return { lm, px: lm.map((p) => ({ x: p.x * W, y: p.y * H })), blend, others };
+  // all = points (pixels) de tous les visages, le principal en premier
+  const toPx = (f) => f.map((p) => ({ x: p.x * W, y: p.y * H }));
+  const px = toPx(lm);
+  return { lm, px, blend, others, all: [px, ...faces.filter((_, i) => i !== best).map(toPx)] };
 }
 
 // segmentation de personne → { mask: Float32Array, w, h } (réutilise `prev` si possible)

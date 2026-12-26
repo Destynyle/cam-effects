@@ -60,6 +60,12 @@ Sélecteur d'effet dans la barre du bas, `?` pour l'aide, ⟲ caméra avant/arri
   FaceLandmarker (blendshapes) + GestureRecognizer (pouce, V, index levé, main ouverte, poing, ILoveYou).
   Memes : calibrage sur le visage neutre au 1er lancement (gardé dans le navigateur), bouton
   « calibrer » ou touche `c` pour recommencer — les scores deviennent relatifs à ta tête au repos.
+- **Photobooth** (`web/effects/photobooth.js`, briques dans `photobooth_fx.js`) : photocards pilotées par gestes.
+  1 à 6 doigts (maintenus) = format (Polaroid, Duo, Bande 3, Bande 4, Carré 4, Bande 6), 🤟 = accessoire de tête
+  (oreilles de chat/lapin, couronnes, nœud, lunettes cœur, joues roses — suit tous les visages, pris sur les photos),
+  👍 = c'est parti. Compte à rebours 3-2-1 par photo, aucun geste lu pendant les photos. Revue : N doigts = refaire la
+  photo N, 👍 = stickers : pincer pour prendre un sticker ou une couleur de carte, relâcher sur la carte (ailleurs =
+  supprimé), tourner la main pour le tourner ; 👍 = PNG téléchargé. Clavier : 1-6, espace, A, T, Z, R. `?effect=photobooth`
 - **2027** (`web/effects/new_year.js`) : « 2026 » en haut, un 6 plein et un 7 vide au-dessus des deux mains ;
   le geste « 6 7 » (mains qui montent/descendent en alternance) transvase le 6 dans le 7 et change 2026 en 2027,
   puis BONNE ANNÉE + feux d'artifice ; les mains en tirent aussi (geste vers le haut = tir immédiat). `R` : recommencer. Lien direct : `?effect=new_year_67`

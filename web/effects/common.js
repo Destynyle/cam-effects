@@ -51,6 +51,16 @@ export const palmCenter = (px) => ({
 });
 export const handSize = (px) => Math.hypot(px[0].x - px[9].x, px[0].y - px[9].y) || 1;
 
+// doigts tendus [pouce, index, majeur, annulaire, auriculaire] (px = 21 points)
+// doigt : bout plus loin du poignet que l'articulation du milieu ;
+// pouce : écarté de la base de l'index et presque droit
+export function extendedFingers(px) {
+  const d = (a, b) => Math.hypot(px[a].x - px[b].x, px[a].y - px[b].y);
+  const ext = (tip, pip) => d(0, tip) > d(0, pip) * 1.12;
+  const thumb = d(4, 5) > handSize(px) * 0.55 && d(2, 4) > 0.8 * (d(2, 3) + d(3, 4));
+  return [thumb, ext(8, 6), ext(12, 10), ext(16, 14), ext(20, 18)];
+}
+
 // halo radial : couleur `col` d'opacité `a` au centre, transparente au bord
 export function glow(ctx, x, y, r, col, a = 1) {
   const g = ctx.createRadialGradient(x, y, 0, x, y, r);
