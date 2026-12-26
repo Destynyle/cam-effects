@@ -5,11 +5,11 @@
  * createGlass()      chiffre en verre rempli d'or liquide
  * drawStream()       filet d'or en arc entre deux points
  * createParticles()  feux d'artifice, confettis, paillettes, gouttes, pops
- * drawGarland()      guirlande lumineuse en haut de l'écran
+ * createGarland()    guirlande lumineuse en haut, qu'on attrape et pousse avec les doigts
  * goldGradient()     dégradé or vertical (textes, liquide)
  */
 
-import { circle, rand, sans, rgb, glow, pick } from "./common.js";
+import { circle, rand, sans, rgb, glow, pick, handSize } from "./common.js";
 
 export const GOLD = [255, 200, 60];
 export const GOLD_LIGHT = [255, 240, 170];
@@ -297,21 +297,119 @@ export function createParticles() {
 }
 
 
-// ── Guirlande lumineuse ─────────────────────────────────────────────────────
-export function drawGarland(ctx, W, H, u, t, party) {
-  const sag = H * 0.035, step = 46 * u, y0 = 6 * u;
-  const yAt = (x) => y0 + sag * Math.sin(Math.PI * x / W);
-  ctx.strokeStyle = "rgba(30,40,30,0.9)"; ctx.lineWidth = 2 * u;
-  ctx.beginPath();
-  for (let x = 0; x <= W; x += 10) x ? ctx.lineTo(x, yAt(x)) : ctx.moveTo(x, yAt(x));
-  ctx.stroke();
-  ctx.globalCompositeOperation = "lighter";
-  for (let x = step / 2, i = 0; x < W; x += step, i++) {
-    const col = FESTIVE[i % FESTIVE.length];
-    const on = 0.45 + 0.55 * Math.max(0, Math.sin(t * (party ? 9 : 3) + i * 1.7));
-    const y = yAt(x) + 7 * u;
-    glow(ctx, x, y, 18 * u, col, 0.7 * on);
-    ctx.fillStyle = rgb(col, 0.6 + 0.4 * on); circle(ctx, x, y, 4.5 * u); ctx.fill();
+// ── Guirlande lumineuse qu'on manipule avec les doigts ──────────────────────
+// Corde en intégration de Verlet accrochée aux deux coins du haut :
+// pincer (pouce + index) près d'une ampoule l'attrape et la tire, relâcher la
+// lance ; le bout des doigts pousse la corde ; les ampoules qui bougent brillent.
+export function createGarland() {
+  let pts = null, W0 = 0, H0 = 0, seg = 0, y0 = 0;
+  const hands = [];   // par main (ordre de détection) : { pinched, grab }
+
+  function init(W, H, u) {
+    const n = Math.max(14, Math.round(W / (46 * u))) + 1;
+    const sag = H * 0.035;
+    y0 = 6 * u;
+    pts = [];
+    for (let i = 0; i < n; i++) {
+      const x = (i / (n - 1)) * W, y = y0 + sag * Math.sin(Math.PI * i / (n - 1));
+      pts.push({ x, y, px: x, py: y, glow: 0 });
+    }
+    seg = 0;   // longueur de repos = forme de départ (pas de saut au premier pas)
+    for (let i = 1; i < n; i++) seg += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
+    seg = (seg / (n - 1)) * 0.995;   // légèrement tendue : elle garde sa forme sous la gravité
+    W0 = W; H0 = H;
   }
-  ctx.globalCompositeOperation = "source-over";
+
+  function interact(handList, u) {
+    const grabbed = new Set();
+    handList.forEach((h, k) => {
+      const px = h.px, size = handSize(px);
+      const S = hands[k] || (hands[k] = { pinched: false, grab: -1 });
+      const pinchD = Math.hypot(px[4].x - px[8].x, px[4].y - px[8].y) / size;
+      const was = S.pinched;
+      S.pinched = was ? pinchD < 0.5 : pinchD < 0.33;
+      const mid = { x: (px[4].x + px[8].x) / 2, y: (px[4].y + px[8].y) / 2 };
+      if (S.pinched && !was) {   // attrape l'ampoule la plus proche (pas les crochets)
+        let best = -1, bd = 45 * u;
+        for (let i = 1; i < pts.length - 1; i++) {
+          const d = Math.hypot(pts[i].x - mid.x, pts[i].y - mid.y);
+          if (d < bd) { bd = d; best = i; }
+        }
+        S.grab = best;
+      }
+      if (!S.pinched) S.grab = -1;
+      if (S.grab >= 0) {
+        const p = pts[S.grab];
+        p.x = mid.x; p.y = mid.y;   // la vitesse (x - px) reste : relâcher lance la corde
+        grabbed.add(S.grab);
+      } else {
+        // le bout des doigts pousse la corde
+        const r = 16 * u;
+        for (const tip of [4, 8, 12, 16, 20]) {
+          const f = px[tip];
+          for (let i = 1; i < pts.length - 1; i++) {
+            const p = pts[i], dx = p.x - f.x, dy = p.y - f.y, d = Math.hypot(dx, dy);
+            if (d < r && d > 0.001) { p.x = f.x + (dx / d) * r; p.y = f.y + (dy / d) * r; }
+          }
+        }
+      }
+    });
+    hands.length = handList.length;
+    return grabbed;
+  }
+
+  return {
+    update(W, H, u, handList) {
+      if (!pts || W !== W0 || H !== H0) init(W, H, u);
+      const last = pts.length - 1;
+      for (let i = 1; i < last; i++) {   // inertie + gravité
+        const p = pts[i];
+        let vx = (p.x - p.px) * 0.985, vy = (p.y - p.py) * 0.985;
+        const sp = Math.hypot(vx, vy), max = 22 * u;   // lancer fort, mais sans quitter l'écran
+        if (sp > max) { vx *= max / sp; vy *= max / sp; }
+        p.px = p.x; p.py = p.y;
+        p.x += vx; p.y += vy + 0.18 * u;
+      }
+      const grabbed = interact(handList, u);
+      for (let it = 0; it < 30; it++) {   // longueur des segments (assez de passes : corde peu élastique)
+        for (let i = 0; i < last; i++) {
+          const a = pts[i], b = pts[i + 1];
+          const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || 0.001;
+          const diff = (d - seg) / d;
+          const fa = i === 0 || grabbed.has(i) ? 0 : 0.5;
+          const fb = i + 1 === last || grabbed.has(i + 1) ? 0 : 0.5;
+          const k = fa + fb ? 1 / (fa + fb) : 0;
+          a.x += dx * diff * fa * k; a.y += dy * diff * fa * k;
+          b.x -= dx * diff * fb * k; b.y -= dy * diff * fb * k;
+        }
+        pts[0].x = 0; pts[0].y = y0; pts[last].x = W; pts[last].y = y0;   // crochets
+      }
+      for (const p of pts) p.glow = Math.max(p.glow * 0.92, Math.min(1, Math.hypot(p.x - p.px, p.y - p.py) / (6 * u)));
+    },
+
+    draw(ctx, u, t, party) {
+      if (!pts) return;
+      ctx.strokeStyle = "rgba(30,40,30,0.9)";
+      ctx.lineWidth = 2 * u;
+      ctx.beginPath();
+      ctx.moveTo(pts[0].x, pts[0].y);
+      for (let i = 1; i < pts.length - 1; i++) {   // courbe lissée par les milieux
+        const mx = (pts[i].x + pts[i + 1].x) / 2, my = (pts[i].y + pts[i + 1].y) / 2;
+        ctx.quadraticCurveTo(pts[i].x, pts[i].y, mx, my);
+      }
+      ctx.lineTo(pts[pts.length - 1].x, pts[pts.length - 1].y);
+      ctx.stroke();
+      ctx.globalCompositeOperation = "lighter";
+      for (let i = 1; i < pts.length - 1; i++) {
+        const p = pts[i], col = FESTIVE[i % FESTIVE.length];
+        const blink = 0.45 + 0.55 * Math.max(0, Math.sin(t * (party ? 9 : 3) + i * 1.7));
+        const on = Math.min(1, blink + p.glow);
+        const y = p.y + 7 * u;
+        glow(ctx, p.x, y, (18 + 14 * p.glow) * u, col, 0.7 * on);
+        ctx.fillStyle = rgb(col, 0.6 + 0.4 * on);
+        circle(ctx, p.x, y, 4.5 * u); ctx.fill();
+      }
+      ctx.globalCompositeOperation = "source-over";
+    },
+  };
 }

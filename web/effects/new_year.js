@@ -6,14 +6,15 @@
  * (deux mains qui montent et descendent en alternance) fait couler l'or du 6
  * vers le 7 en un filet continu ; en haut, le 7 pousse par en dessous et
  * remplace le 6 de 2026 (compteur). Quand le 7 est plein : 2027, BONNE ANNÉE,
- * feux d'artifice, et les mains en tirent aussi. R (ou le bouton) pour recommencer.
+ * feux d'artifice, et les mains en tirent aussi. La guirlande du haut s'attrape en
+ * pinçant et se pousse du bout des doigts. R (ou le bouton) pour recommencer.
  * Les briques graphiques sont dans new_year_fx.js.
  */
 
 import { rand, sans, rgb, glow, clamp01, approach, palmCenter, handSize } from "./common.js";
 import {
   GOLD, GOLD_LIGHT, GOLD_DARK, DIGIT_FONT, goldGradient,
-  createLiquid, createGlass, drawStream, createParticles, drawGarland,
+  createLiquid, createGlass, drawStream, createParticles, createGarland,
 } from "./new_year_fx.js";
 
 const FILL_TRAVEL = 34;   // déplacement en opposition (en tailles de main) pour tout transvaser
@@ -53,13 +54,14 @@ export default {
   label: "2026 → 2027",
   help: "Montre tes deux mains, paumes vers le haut : un 6 rempli d'or sur une main, un 7 vide sur l'autre.<br>" +
         "Fais le geste <b>6 7</b> (les mains montent et descendent en alternance) pour verser l'or du 6 dans le 7 " +
-        "et passer en 2027 ! Ensuite, lance tes mains vers le haut pour tirer des feux d'artifice. R pour recommencer.",
+        "et passer en 2027 ! Ensuite, lance tes mains vers le haut pour tirer des feux d'artifice. Pince la guirlande pour la tirer ! R pour recommencer.",
   needs: { hands: true },
 
   create() {
     const glass6 = createGlass(), glass7 = createGlass();
     const liq6 = createLiquid(), liq7 = createLiquid();
     const particles = createParticles();
+    const garland = createGarland();
     let st;
 
     function reset() {
@@ -270,7 +272,8 @@ export default {
         // rendu
         ctx.drawImage(source, 0, 0);
         drawVignette(ctx, W, H);
-        drawGarland(ctx, W, H, u, t, done);
+        garland.update(W, H, u, hands || []);
+        garland.draw(ctx, u, t, done);
         if (st.digits && st.digitsAlpha > 0.02) drawHandDigits(ctx, two, u, t);
         drawYear(ctx, W, H, u, t, done);
         if (!done) {

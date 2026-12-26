@@ -69,7 +69,8 @@ Sélecteur d'effet dans la barre du bas, `?` pour l'aide, ⟲ caméra avant/arri
   supprimé), tourner la main pour le tourner ; 👍 = PNG téléchargé. Clavier : 1-6, espace, A, T, Z, R. `?effect=photobooth`
 - **2027** (`web/effects/new_year.js`) : « 2026 » en haut, un 6 plein et un 7 vide au-dessus des deux mains ;
   le geste « 6 7 » (mains qui montent/descendent en alternance) transvase le 6 dans le 7 et change 2026 en 2027,
-  puis BONNE ANNÉE + feux d'artifice ; les mains en tirent aussi (geste vers le haut = tir immédiat). `R` : recommencer. Lien direct : `?effect=new_year_67`
+  puis BONNE ANNÉE + feux d'artifice ; les mains en tirent aussi (geste vers le haut = tir immédiat). La guirlande du haut
+  se manipule : pincer pour l'attraper et la tirer, le bout des doigts la pousse, elle se balance (corde de Verlet). `R` : recommencer. Lien direct : `?effect=new_year_67`
 - Différence : `multi_clone` web utilise la segmentation de personne → pas de calibration du fond
 
 ---
