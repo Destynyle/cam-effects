@@ -2,8 +2,7 @@
  * Photobooth — photocards mignonnes pilotées par les gestes
  * ─────────────────────────────────────────────────────────
  * Étapes : choix → photos → revue → stickers → enregistré.
- *   choix     1 à 6 doigts (maintenus) = format de carte, 🤟 = accessoire de tête,
- *             👍 = c'est parti
+ *   choix     1 à 6 doigts (maintenus) = format de carte, 👍 = c'est parti
  *   photos    compte à rebours 3-2-1 par photo ; AUCUN geste n'est lu pendant
  *             cette étape (on peut faire des signes de peace tranquille)
  *   revue     N doigts = refaire la photo N, 👍 = passer aux stickers
@@ -11,12 +10,16 @@
  *             relâcher sur la carte pour le coller (hors de la carte = supprimé),
  *             tourner la main pour le tourner ; 👍 = enregistrer le PNG
  *   enregistré  👍 = nouvelle carte
- * Les accessoires de tête suivent tous les visages et sont pris sur les photos.
- * Clavier : 1-6, espace (= 👍), A accessoire, T thème, Z annuler un sticker, R recommencer.
+ * À plusieurs : chaque visage a son accessoire (pris sur les photos) et le change
+ * en maintenant 🤟 ; la première personne qui fait un geste devient cheffe
+ * d'orchestre et pilote les étapes, les gestes des autres sont ignorés (les
+ * stickers restent ouverts à tout le monde). Voir photobooth_people.js.
+ * Clavier : 1-6, espace (= 👍), A accessoires, T thème, Z annuler un sticker, R recommencer.
  * Briques graphiques : photobooth_fx.js.
  */
 
-import { rand, clamp01, approach, palmCenter, handSize, extendedFingers } from "./common.js";
+import { rand, clamp01, approach, extendedFingers } from "./common.js";
+import { createPeople } from "./photobooth_people.js";
 import {
   FORMATS, THEMES, ACCESSORIES, STICKERS, photoCount, layoutCard, renderCard, drawAccessory,
   drawEmoji, drawRing, bubble, heart, roundRect, ROUND,
@@ -61,15 +64,20 @@ function fitRect(w, h, area) {
 }
 const inside = (p, r) => p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h;
 
-// ── Lecture des mains : doigts, 👍, 🤟, pincement ───────────────────────────
-function readHands(hands) {
-  const list = (hands || []).map((h) => ({ h, size: handSize(h.px), c: palmCenter(h.px) }))
-    .sort((a, b) => b.size - a.size).slice(0, 2).sort((a, b) => a.c.x - b.c.x);
-  const named = (n) => list.some(({ h }) => h.gesture?.name === n && h.gesture.score >= GESTURE_MIN);
-  const thumb = named("Thumb_Up"), love = named("ILoveYou");
-  const fingers = list.reduce((s, { h }) => s + extendedFingers(h.px).filter(Boolean).length, 0);
-  const key = thumb ? "thumb" : love ? "love" : fingers >= 1 && fingers <= 6 ? `n${fingers}` : null;
-  return { list, key, anchor: list[0]?.c, size: list[0]?.size };
+// ── Lecture des mains ───────────────────────────────────────────────────────
+const isGesture = (h, name) => h.gesture?.name === name && h.gesture.score >= GESTURE_MIN;
+const isLove = (h) => isGesture(h, "ILoveYou");
+
+// les deux plus grandes mains, de gauche à droite
+const biggest2 = (ms) => [...ms].sort((a, b) => b.size - a.size).slice(0, 2).sort((a, b) => a.c.x - b.c.x);
+
+// geste d'étape de ces mains : "thumb", "n1".."n6" ou null (🤟 est géré par personne)
+function stepKey(ms) {
+  const list = biggest2(ms);
+  if (list.some((m) => isGesture(m.h, "Thumb_Up"))) return "thumb";
+  if (list.some((m) => isLove(m.h))) return null;
+  const fingers = list.reduce((s, m) => s + extendedFingers(m.h.px).filter(Boolean).length, 0);
+  return fingers >= 1 && fingers <= 6 ? `n${fingers}` : null;
 }
 
 // geste maintenu : se déclenche une fois après HOLD_S ; il faut changer de geste
@@ -95,7 +103,8 @@ function createHold() {
 export default {
   id: "photobooth",
   label: "Photobooth",
-  help: "Montre <b>1 à 6 doigts</b> pour choisir la carte, 🤟 pour changer d'accessoire de tête, 👍 pour lancer les photos.<br>" +
+  help: "Montre <b>1 à 6 doigts</b> pour choisir la carte, 🤟 pour changer ton accessoire de tête, 👍 pour lancer les photos.<br>" +
+        "À plusieurs : chacun son accessoire, et la première personne qui fait un geste pilote les étapes.<br>" +
         "Pendant le compte à rebours, fais les gestes que tu veux. Ensuite : N doigts = refaire la photo N, 👍 = stickers " +
         "(pince 🤏 pour en prendre un, relâche sur la carte), 👍 = enregistrer. Clavier : 1-6, espace, A, T, Z, R.",
   needs: { gestures: true, face: true },
@@ -104,6 +113,7 @@ export default {
     const card = document.createElement("canvas");
     const cardCtx = card.getContext("2d");
     const hold = createHold();
+    const people = createPeople(ACCESSORIES.length, HOLD_S);
     // fond flouté : le flou est fait sur une petite image (rapide), puis agrandie
     const blur = document.createElement("canvas");
     blur.width = 192; blur.height = 108;
@@ -114,7 +124,8 @@ export default {
     let st;
 
     function reset() {
-      const keep = st ? { format: st.format, acc: st.acc, theme: st.theme } : { format: 2, acc: 1, theme: 0 };
+      const keep = st ? { format: st.format, theme: st.theme } : { format: 2, theme: 0 };
+      people.release();   // nouvelle carte : le prochain geste désigne le chef
       st = {
         ...keep,
         stage: "setup",       // setup | shoot | review | stickers | saved
@@ -147,7 +158,6 @@ export default {
       const n = key?.startsWith("n") ? +key.slice(1) : 0;
       if (st.stage === "setup") {
         if (n) { st.format = n - 1; blip(520 + n * 60); }
-        else if (key === "love") nextAccessory();
         else if (key === "thumb") {
           st.photos = new Array(photoCount(fmt())).fill(null);
           st.stickers = [];
@@ -155,7 +165,6 @@ export default {
         }
       } else if (st.stage === "review") {
         if (n && n <= st.photos.length) startShoot([n - 1], t);
-        else if (key === "love") nextAccessory();
         else if (key === "thumb") { go("stickers", t); blip(880); }
       } else if (st.stage === "stickers") {
         if (key === "thumb") save(t);
@@ -163,8 +172,6 @@ export default {
         if (key === "thumb") { reset(); go("setup", t); blip(660); }
       }
     }
-
-    function nextAccessory() { st.acc = (st.acc + 1) % ACCESSORIES.length; blip(990, 0.06); }
 
     function save(t) {
       renderCard(cardCtx, layoutCard(fmt()), st.photos, st.stickers, THEMES[st.theme], { caption });
@@ -175,23 +182,27 @@ export default {
     }
 
     // ── photos ──
-    function capture(source, faces, W, H) {
+    function drawAccessories(g, t) {
+      for (const tr of people.visible(t)) drawAccessory(g, ACCESSORIES[tr.acc], tr.px);
+    }
+
+    function capture(source, W, H, t) {
       const c = document.createElement("canvas");
       c.width = W; c.height = H;
       const g = c.getContext("2d");
       g.drawImage(source, 0, 0);
-      drawAccessory(g, ACCESSORIES[st.acc], faces);
+      drawAccessories(g, t);
       return c;
     }
 
-    function updateShoot(source, faces, W, H, t) {
+    function updateShoot(source, W, H, t) {
       const slot = st.queue[0];
       if (slot === undefined) { go("review", t); return; }
       const left = st.shotAt + COUNTDOWN_S - t;
       const tick = Math.ceil(left);
       if (left > 0 && left <= COUNTDOWN_S && tick !== st.lastTick) { st.lastTick = tick; blip(440 + (3 - tick) * 110, 0.09, "triangle"); }
       if (left <= 0 && !st.photos[slot]?.fresh) {
-        const photo = capture(source, faces, W, H);
+        const photo = capture(source, W, H, t);
         photo.fresh = true;
         st.photos[slot] = photo;
         st.flash = 1;
@@ -411,8 +422,8 @@ export default {
     function drawHoldRing(ctx, info, anchor, size, u) {
       if (!info.cand || info.progress <= 0.05 || !anchor) return;
       const label = {
-        setup: { thumb: "📸 c'est parti !", love: "accessoire suivant" },
-        review: { thumb: "✨ stickers", love: "accessoire suivant" },
+        setup: { thumb: "📸 c'est parti !" },
+        review: { thumb: "✨ stickers" },
         stickers: { thumb: "💾 enregistrer" },
         saved: { thumb: "nouvelle carte ♡" },
       }[st.stage]?.[info.cand] ?? (info.cand.startsWith("n")
@@ -425,11 +436,27 @@ export default {
       bubble(ctx, label, x, y + 48 * u, 13 * u, u);
     }
 
+    // sous chaque tête : nom de l'accessoire juste après un changement, et
+    // badge du chef d'orchestre quand il y a plusieurs personnes
+    function drawPeopleLabels(ctx, u, t) {
+      const vis = people.visible(t), chef = people.conductor();
+      for (const tr of vis) {
+        // sous le menton (le haut de l'écran est pris par le titre), sans descendre sur les formats
+        const above = { x: tr.px[10].x, y: Math.min(tr.px[10].y + tr.w * 1.45, ctx.canvas.height * 0.54) };
+        if (t - tr.changedAt < 1.8) {
+          const a = ACCESSORIES[tr.acc];
+          bubble(ctx, `${a.icon} ${a.name}`, above.x, above.y, 11 * u, u);
+        } else if (vis.length > 1 && tr === chef) {
+          bubble(ctx, "🎬 chef·fe", above.x, above.y, 10 * u, u, { bg: THEMES[st.theme].accent, color: "#fff" });
+        }
+      }
+    }
+
     function hint(ctx, text, W, H, u) { bubble(ctx, text, W / 2, H * 0.955, 13 * u, u); }
 
     const fx = {
       controls: [
-        { id: "acc", label: "🙂 accessoire", title: "Accessoire de tête (A)" },
+        { id: "acc", label: "🙂 accessoires", title: "Accessoire suivant pour chaque visage (A)" },
         { id: "theme", label: "🎨 couleur", title: "Couleur de la carte (T)" },
         { id: "go", label: "👍", title: "Étape suivante (espace)" },
         { id: "undo", label: "↶ sticker", title: "Retirer le dernier sticker (Z)" },
@@ -441,7 +468,7 @@ export default {
         if (st.stage === "shoot") return;
         if (key === " ") act("thumb", t);
         else if (/^[1-6]$/.test(key)) act(`n${key}`, t);
-        else if (key === "a") nextAccessory();
+        else if (key === "a") people.cycleAll(t);
         else if (key === "t") st.theme = (st.theme + 1) % THEMES.length;
         else if (key === "z") st.stickers.pop();
         else if (key === "r") { reset(); st.stageAt = t; }
@@ -449,23 +476,30 @@ export default {
 
       frame({ ctx, source, W, H, u, now, hands, face }) {
         const t = now / 1000;
-        const faces = face?.all ?? (face ? [face.px] : null);
-        const read = readHands(hands);
+        people.update(face?.all ?? (face ? [face.px] : null), t);
+        const infos = people.assign(hands);
+        const ctrl = biggest2(people.controllers(infos, stepKey));   // mains du chef d'orchestre
+        const read = { key: stepKey(ctrl), anchor: ctrl[0]?.c, size: ctrl[0]?.size };
 
         // gestes : jamais pendant les photos ; le pincement remplace les doigts en mode stickers
-        let info = { progress: 0 };
+        let info = { progress: 0 }, love = null;
         if (st.stage !== "shoot") {
           const key = st.stage === "stickers" && read.key?.startsWith("n") ? null : read.key;
           info = hold.update(key, t);
           if (info.fire) act(info.fire, t);
+          if (st.stage === "setup" || st.stage === "review") {
+            love = people.updateLove(infos, isLove, t);
+            if (love?.progress >= 1) blip(990, 0.06);
+          }
         } else hold.update(read.key, t);   // suivi seulement, sans effet
-        if (st.stage === "shoot") updateShoot(source, faces, W, H, t);
+        if (st.stage === "shoot") updateShoot(source, W, H, t);
 
         // caméra + accessoires (étapes en direct) ; caméra floutée derrière la carte sinon
         const live = st.stage === "setup" || st.stage === "shoot";
         if (live) {
           ctx.drawImage(source, 0, 0);
-          drawAccessory(ctx, ACCESSORIES[st.acc], faces);
+          drawAccessories(ctx, t);
+          if (st.stage === "setup") drawPeopleLabels(ctx, u, t);
         } else {
           blurCtx.drawImage(source, -8, -8, blur.width + 16, blur.height + 16);   // marge : bords non assombris
           ctx.drawImage(blur, 0, 0, W, H);
@@ -476,18 +510,14 @@ export default {
 
         if (st.stage === "setup") {
           bubble(ctx, "Photobooth ♡", W / 2, H * 0.08, 22 * u, u, { bg: THEMES[st.theme].accent, color: "#fff" });
-          // accessoire : à côté du titre (paysage) ou dessous (portrait), loin de la tête
-          const accLabel = `${ACCESSORIES[st.acc].icon} ${ACCESSORIES[st.acc].name}`;
-          if (W > H) bubble(ctx, accLabel, W * 0.13, H * 0.08, 12 * u, u);
-          else bubble(ctx, accLabel, W / 2, H * 0.08 + 40 * u, 11 * u, u);
           drawFormatPicker(ctx, W, H, u, t);
-          hint(ctx, "1 à 6 doigts : format · 🤟 : accessoire · 👍 : c'est parti !", W, H, u);
+          hint(ctx, "1 à 6 doigts : format · 🤟 : ton accessoire · 👍 : c'est parti !", W, H, u);
         } else if (st.stage === "shoot") {
           drawMiniCard(ctx, W, H, u, st.queue[0] ?? -1);
           drawCountdown(ctx, W, H, u, t);
         } else if (st.stage === "review") {
           drawCardCentered(ctx, { x: W * 0.05, y: H * 0.06, w: W * 0.9, h: H * 0.8 }, u, { badges: true });
-          hint(ctx, `1 à ${st.photos.length} doigts : refaire une photo · 🤟 : accessoire · 👍 : stickers`, W, H, u);
+          hint(ctx, `1 à ${st.photos.length} doigts : refaire une photo · 🤟 : ton accessoire · 👍 : stickers`, W, H, u);
         } else if (st.stage === "stickers") {
           const lay = stickerLayout(W, H);
           updateStickers(read.list, lay);
@@ -502,6 +532,11 @@ export default {
         }
 
         drawHoldRing(ctx, info, read.anchor, read.size, u);
+        if (love && love.progress > 0.05 && love.progress < 1) {
+          const x = love.at.x, y = love.at.y - love.size * 1.6;
+          drawRing(ctx, x, y, 26 * u, love.progress, THEMES[st.theme].accent, u);
+          bubble(ctx, "ton accessoire", x, y + 48 * u, 13 * u, u);
+        }
 
         if (st.flash > 0) {
           ctx.fillStyle = `rgba(255,255,255,${st.flash})`;

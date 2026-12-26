@@ -262,18 +262,16 @@ export const ACCESSORIES = [
   },
 ];
 
-// dessine l'accessoire sur chaque visage (faces = tableaux de 478 points)
-export function drawAccessory(ctx, acc, faces) {
-  if (!faces || acc.id === "none") return;
-  for (const px of faces) {
-    const p = facePose(px);
-    const [l, r] = p.eyes;
-    const eyeDx = Math.hypot(r.x - l.x, r.y - l.y);
-    const o = acc.onEyes ? { x: (l.x + r.x) / 2, y: (l.y + r.y) / 2 } : p.top;
-    ctx.save();
-    ctx.translate(o.x, o.y);
-    ctx.rotate(p.angle);
-    acc.draw(ctx, { w: p.w, eyeDx });
-    ctx.restore();
-  }
+// dessine l'accessoire sur un visage (px = 478 points)
+export function drawAccessory(ctx, acc, px) {
+  if (!px || acc.id === "none") return;
+  const p = facePose(px);
+  const [l, r] = p.eyes;
+  const eyeDx = Math.hypot(r.x - l.x, r.y - l.y);
+  const o = acc.onEyes ? { x: (l.x + r.x) / 2, y: (l.y + r.y) / 2 } : p.top;
+  ctx.save();
+  ctx.translate(o.x, o.y);
+  ctx.rotate(p.angle);
+  acc.draw(ctx, { w: p.w, eyeDx });
+  ctx.restore();
 }

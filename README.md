@@ -62,7 +62,8 @@ Sélecteur d'effet dans la barre du bas, `?` pour l'aide, ⟲ caméra avant/arri
   « calibrer » ou touche `c` pour recommencer — les scores deviennent relatifs à ta tête au repos.
 - **Photobooth** (`web/effects/photobooth.js`, briques dans `photobooth_fx.js`) : photocards pilotées par gestes.
   1 à 6 doigts (maintenus) = format (Polaroid, Duo, Bande 3, Bande 4, Carré 4, Bande 6), 🤟 = accessoire de tête
-  (oreilles de chat/lapin, couronnes, nœud, lunettes cœur, joues roses — suit tous les visages, pris sur les photos),
+  (oreilles de chat/lapin, couronnes, nœud, lunettes cœur, joues roses — un différent par visage, chacun change le sien
+  avec 🤟, pris sur les photos). À plusieurs, la 1re personne qui fait un geste pilote les étapes (`photobooth_people.js`),
   👍 = c'est parti. Compte à rebours 3-2-1 par photo, aucun geste lu pendant les photos. Revue : N doigts = refaire la
   photo N, 👍 = stickers : pincer pour prendre un sticker ou une couleur de carte, relâcher sur la carte (ailleurs =
   supprimé), tourner la main pour le tourner ; 👍 = PNG téléchargé. Clavier : 1-6, espace, A, T, Z, R. `?effect=photobooth`
