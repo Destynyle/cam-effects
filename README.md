@@ -2,6 +2,8 @@
 
 Effets visuels webcam en temps réel — Python, MediaPipe, OpenCV.
 
+Pour ajouter un effet ou une feature : voir [CONTRIBUTING.md](CONTRIBUTING.md).
+
 ## Installation
 
 ```bash
