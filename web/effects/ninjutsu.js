@@ -16,7 +16,7 @@
  * (plaquer = descendre vite, mains séparées : les signes se font mains jointes)
  */
 
-import { sans, drawHandSkeleton, createPersonCutout } from "./common.js";
+import { sans, drawHandSkeleton, createPersonCutout, palmCenter, handSize } from "./common.js";
 import { createJutsu } from "./jutsu_fx.js";
 
 const MODEL_URL = new URL("../models/signs_mlp", import.meta.url).href;
@@ -157,11 +157,6 @@ function buildFeatures(hands, slots) {
 // personne verrouillée (plus proche voisin) ; si elles quittent le champ plus de
 // LOST_MS, le verrou se libère et les prochaines mains visibles le prennent.
 
-const handCenter = (px) => ({
-  x: (px[0].x + px[5].x + px[9].x + px[13].x + px[17].x) / 5,
-  y: (px[0].y + px[5].y + px[9].y + px[13].y + px[17].y) / 5,
-});
-const handSize = (px) => Math.hypot(px[0].x - px[9].x, px[0].y - px[9].y) || 1;
 const d2 = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 
 const MATCH_R   = 3;     // une main suivie se retrouve à moins de 3 paumes de sa dernière position
@@ -169,7 +164,7 @@ const PARTNER_R = 2.5;   // deuxième main acceptée à moins de 2,5 paumes de l
 
 // lock = [{ c, size, seen }] (1 ou 2 mains) ; renvoie { lock, tracked, fresh }
 function lockHands(lock, hands, now, W, H) {
-  const info = hands.map((h) => ({ h, c: handCenter(h.px), size: handSize(h.px) }));
+  const info = hands.map((h) => ({ h, c: palmCenter(h.px), size: handSize(h.px) }));
   const used = new Set();
   const take = (m) => { used.add(m); return m; };
   const nearest = (p, r) => {
@@ -214,12 +209,6 @@ function lockHands(lock, hands, now, W, H) {
   return { lock: picked.map((m) => ({ c: m.c, size: m.size, seen: now })), tracked: picked.map((m) => m.h), fresh: true };
 }
 
-
-// centre de la paume en pixels
-const palmCenterPx = (px) => ({
-  x: (px[0].x + px[5].x + px[9].x + px[13].x + px[17].x) / 5,
-  y: (px[0].y + px[5].y + px[9].y + px[13].y + px[17].y) / 5,
-});
 
 // visage → { mouth, nose, w } ; gardé 0,5 s si la main le masque
 function faceInfo(raw, now, st) {
@@ -307,7 +296,7 @@ export default {
     // pose de fin reconnue maintenant (ou null)
     function shortcutPose(tracked, face, t) {
       if (!warm(t) || !tracked.length) return null;
-      const P = tracked.map((h) => ({ c: palmCenterPx(h.px), wrist: h.px[0], size: handSize(h.px) }));
+      const P = tracked.map((h) => ({ c: palmCenter(h.px), wrist: h.px[0], size: handSize(h.px) }));
       const apart = P.length < 2 || d2(P[0].c, P[1].c) > P[0].size * HANDS_APART;
       // plaquées : basses maintenant, et une main était encore haute il y a peu
       const slamming = st.hold?.name === NAMES.Doton || st.hold?.name === NAMES.Kuchiyose;   // déjà en cours
@@ -327,7 +316,7 @@ export default {
 
     function checkShortcuts(stable, tracked, face, t) {
       // hauteur des paumes (pour détecter un geste plaqué vers le bas)
-      for (const h of tracked) st.palmHist.push({ t: t * 1000, y: palmCenterPx(h.px).y });
+      for (const h of tracked) st.palmHist.push({ t: t * 1000, y: palmCenter(h.px).y });
       while (st.palmHist.length && t * 1000 - st.palmHist[0].t > SLAM_MS) st.palmHist.shift();
 
       // Serpent tenu après d'autres signes → Kage Bunshin
@@ -435,7 +424,7 @@ export default {
 
         // animation du jutsu, ancrée sur les mains suivies
         if (st.jfx) {
-          const centers = (tracked || []).map((h) => palmCenterPx(h.px));
+          const centers = (tracked || []).map((h) => palmCenter(h.px));
           const target = centers.length
             ? { x: centers.reduce((a, c) => a + c.x, 0) / centers.length, y: centers.reduce((a, c) => a + c.y, 0) / centers.length }
             : st.anchor ?? { x: W / 2, y: H * 0.55 };

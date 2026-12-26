@@ -44,6 +44,28 @@ export function line(ctx, a, b) {
   ctx.lineTo(b.x, b.y);
 }
 
+// centre de la paume (poignet + bases des doigts) et taille de la main, en pixels
+export const palmCenter = (px) => ({
+  x: (px[0].x + px[5].x + px[9].x + px[13].x + px[17].x) / 5,
+  y: (px[0].y + px[5].y + px[9].y + px[13].y + px[17].y) / 5,
+});
+export const handSize = (px) => Math.hypot(px[0].x - px[9].x, px[0].y - px[9].y) || 1;
+
+// halo radial : couleur `col` d'opacité `a` au centre, transparente au bord
+export function glow(ctx, x, y, r, col, a = 1) {
+  const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+  g.addColorStop(0, rgb(col, a));
+  g.addColorStop(1, rgb(col, 0));
+  ctx.fillStyle = g;
+  circle(ctx, x, y, r);
+  ctx.fill();
+}
+
+export const clamp01 = (v) => Math.max(0, Math.min(1, v));
+// lissage exponentiel : rapproche `cur` de `target` d'une fraction `k`
+export const approach = (cur, target, k) => cur + (target - cur) * k;
+export const pick = (arr) => arr[(Math.random() * arr.length) | 0];
+
 export const rand = (a, b) => a + Math.random() * (b - a);
 export const randInt = (a, b) => Math.floor(rand(a, b + 1));
 
