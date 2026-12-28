@@ -256,9 +256,10 @@ export const ACCESSORIES = [
     draw(ctx, { w, eyeDx }) {
       ctx.lineWidth = w * 0.025;
       ctx.strokeStyle = "#fff";
-      ctx.beginPath(); ctx.moveTo(-eyeDx / 2 + w * 0.12, 0); ctx.lineTo(eyeDx / 2 - w * 0.12, 0); ctx.stroke();
+      const dx = eyeDx * 0.36;   // centre de chaque œil (eyeDx va d'un coin extérieur à l'autre)
+      ctx.beginPath(); ctx.moveTo(-dx + w * 0.11, 0); ctx.lineTo(dx - w * 0.11, 0); ctx.stroke();
       for (const s of [-1, 1]) {
-        heart(ctx, s * eyeDx / 2, 0, w * 0.15);
+        heart(ctx, s * dx, 0, w * 0.14);
         ctx.fillStyle = "rgba(255,90,150,0.7)"; ctx.fill(); ctx.stroke();
       }
     },
