@@ -1,10 +1,11 @@
 # cam-effects
 
-Effets visuels webcam en temps réel — Python, MediaPipe, OpenCV.
+Effets visuels webcam en temps réel : une version web (à essayer sur https://destynyle.github.io/cam-effects/)
+et une version Python (MediaPipe, OpenCV) pour la caméra virtuelle et le rendu de fichiers.
 
 Pour ajouter un effet ou une feature : voir [CONTRIBUTING.md](CONTRIBUTING.md).
 
-## Installation
+## Installation (version Python)
 
 ```bash
 python -m venv venv
@@ -12,7 +13,7 @@ source venv/bin/activate
 pip install -r requirements.txt
 ```
 
-## Usage général
+## Usage général (version Python)
 
 ```bash
 python main.py --effect <nom> [options]
@@ -26,13 +27,22 @@ python main.py --effect <nom> [options]
 | `--cam` | Index webcam (défaut : 0) |
 | `--virtual` | Active la sortie vers une caméra virtuelle v4l2loopback |
 | `--mode` | Mode visuel (blob_art uniquement) |
+| `--resize` | Hauteur de traitement d'un fichier, ex. `720` : rendu plus rapide (blob_art uniquement) |
 
 ---
 
 ## Version web — https://destynyle.github.io/cam-effects/
 
-Les 5 effets tournent en direct dans le navigateur (desktop et smartphone), rien n'est envoyé.
-Sélecteur d'effet dans la barre du bas, `?` pour l'aide, ⟲ caméra avant/arrière, ● enregistrer.
+Tout tourne en direct dans le navigateur (desktop et smartphone), rien n'est envoyé.
+Barre du bas : effet, `?` aide, ⟲ caméra avant/arrière, ● vidéo, ◉ photo (touche `P`).
+
+| Onglet | Contenu | Lien direct |
+|---|---|---|
+| Effets | Blob Art, Hand Chakra, Multi-Clone, Shape Control | `?effect=blob_art` |
+| Memes | un chat réagit à tes expressions et gestes | `?effect=cat_memes` |
+| Ninjutsu | signes de mains Naruto → jutsus plein écran | `?effect=ninjutsu` |
+| Photobooth | photocards pilotées par gestes, accessoires et stickers | `?effect=photobooth` |
+| 2027 | transvaser le 6 dans le 7, puis feux d'artifice | `?effect=new_year_67` |
 
 - `web/app.js` — noyau : caméra, boucle, modèles MediaPipe chargés à la demande, enregistrement
 - `web/effects/*.js` — un module par effet
@@ -49,16 +59,16 @@ Sélecteur d'effet dans la barre du bas, `?` pour l'aide, ⟲ caméra avant/arri
   --out data/clip.csv` puis `python train_mlp.py --extra data/clip.csv` ; schémas : `python export_sign_diagrams.py`
   (Bœuf, Lièvre, Serpent absents de la vidéo : mains du dataset, position relative estimée, `--dataset-only`).
   Les CSV extraits restent locaux (`data/*.csv` ignoré par git).
-- Lien direct : `?effect=multi_clone`, `?effect=blob_art&mode=vitrail`
+- Mode choisi par lien : `?effect=blob_art&mode=vitrail`
 - **Vidéo** (`web/video.html`) : dépose un fichier, coche les effets / variantes, chaque version est
   rendue image par image (son d'origine gardé) et téléchargeable en MP4 — tout en local (Mediabunny + WebCodecs)
 - Local : `python -m http.server 8000` puis http://localhost:8000/web/
-- **Onglets** : Effets (les 5 effets) · **Memes** (un chat réagit à tes expressions et gestes) ·
-  **Ninjutsu** (effets plein écran sur la cam). Memes affiche cam | chat côte à côte (empilés en
+- Tests des combos ninjutsu : `node --test tests/ninjutsu.test.mjs`
+- **Memes** (`web/effects/cat_memes.js`) : affiche cam | chat côte à côte (empilés en
   portrait) ; ● vidéo et ◉ photo (touche `P`) capturent le montage.
   Images dans `web/cats/` (voir `web/cats/README.md`). MediaPipe tasks-vision 1.2.3 :
   FaceLandmarker (blendshapes) + GestureRecognizer (pouce, V, index levé, main ouverte, poing, ILoveYou).
-  Memes : calibrage sur le visage neutre au 1er lancement (gardé dans le navigateur), bouton
+  Calibrage sur le visage neutre au 1er lancement (gardé dans le navigateur), bouton
   « calibrer » ou touche `c` pour recommencer — les scores deviennent relatifs à ta tête au repos.
 - **Photobooth** (`web/effects/photobooth.js`, briques dans `photobooth_fx.js`) : photocards pilotées par gestes.
   1 à 6 doigts (maintenus) = format (Polaroid, Duo, Bande 3, Bande 4, Carré 4, Bande 6), 🤟 = accessoire de tête
@@ -76,7 +86,7 @@ Sélecteur d'effet dans la barre du bas, `?` pour l'aide, ⟲ caméra avant/arri
 
 ---
 
-## Effets
+## Effets (version Python)
 
 ### `blob_art` — Blob Art
 
@@ -128,7 +138,7 @@ python main.py --effect multi_clone
 
 ### `ninjutsu` — Ninjutsu
 
-Reconnaît les signes de mains Naruto via un KNN (99.8% précision, 28k samples) et déclenche des effets visuels sur les combos complets.
+Reconnaît les signes de mains Naruto via un KNN (28k samples, 89,8 % sur des séances jamais vues ; la version web utilise un réseau de neurones, 93,2 %) et déclenche des effets visuels sur les combos complets.
 
 **Combos :**
 
@@ -157,10 +167,9 @@ Manipule des formes 3D/2D à la main via MediaPipe.
 **Gestes :**
 - **Index tendu** → curseur
 - **Pinch** (pouce + index) → attraper / lâcher une forme
-- **Deux mains pinch** → redimensionner
-- **TAB** → changer de forme active
+- **Deuxième main** pendant un grab → écarter / rapprocher les index pour redimensionner
 
-**Formes disponibles :** Cube, Pyramide, Sphère, Tore (wireframe 3D) — Cercle, Rectangle, Triangle (2D)
+**Formes disponibles :** Cube, Pyramide, Octaèdre (wireframe 3D) — Cercle, Rectangle, Triangle (2D)
 
 ```bash
 python main.py --effect shape_control
