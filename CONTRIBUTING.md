@@ -17,7 +17,8 @@ La version web (`web/`) est la partie vivante du projet ; la version Python (`ma
 - **Statique, sans build.** Modules ES natifs, librairies par CDN avec version figée
   (comme `@mediapipe/tasks-vision` dans `mediapipe.js`). Pas de npm, pas de bundler.
 - **Tout reste local.** Rien n'est envoyé à un serveur : la caméra et les vidéos
-  sont traitées dans le navigateur.
+  sont traitées dans le navigateur. Seule exception : la photocard du Photobooth, envoyée
+  directement (WebRTC) au téléphone qui scanne son QR code.
 
 ## Ajouter un effet web
 

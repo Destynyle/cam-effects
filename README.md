@@ -33,7 +33,8 @@ python main.py --effect <nom> [options]
 
 ## Version web — https://destynyle.github.io/cam-effects/
 
-Tout tourne en direct dans le navigateur (desktop et smartphone), rien n'est envoyé.
+Tout tourne en direct dans le navigateur (desktop et smartphone), rien n'est envoyé — sauf la photocard
+du Photobooth, transférée directement au téléphone qui scanne son QR code.
 Barre du bas : effet, `?` aide, ⟲ caméra avant/arrière, ● vidéo, ◉ photo (touche `P`).
 
 | Onglet | Contenu | Lien direct |
@@ -78,7 +79,10 @@ Barre du bas : effet, `?` aide, ⟲ caméra avant/arrière, ● vidéo, ◉ phot
   👍 = c'est parti. Compte à rebours 3-2-1 par photo, aucun geste lu pendant les photos. Revue : N doigts = refaire la
   photo N, 👍 = stickers : pincer pour prendre un sticker ou une couleur de carte, relâcher sur la carte (ailleurs =
   supprimé), tourner la main pour le tourner ; 👍 = PNG téléchargé (ou bouton ⬇ dès que les photos sont
-  prises). Clavier : 1-6, espace, A, T, D, Z, R. `?effect=photobooth`
+  prises), puis **QR code** : le téléphone ouvre `web/photo.html` et reçoit la carte en direct (WebRTC via PeerJS,
+  `photobooth_share.js`), sans stockage en ligne. Garder la page ouverte pendant le transfert ; la carte reste partagée
+  2 min après être passé à la suivante. En local, le QR pointe vers `localhost` : à tester depuis le site publié.
+  Clavier : 1-6, espace, A, T, D, Z, R. `?effect=photobooth`
 - **2027** (`web/effects/new_year.js`) : « 2026 » en haut, un 6 plein et un 7 vide au-dessus des deux mains ;
   le geste « 6 7 » (mains qui montent/descendent en alternance) transvase le 6 dans le 7 et change 2026 en 2027,
   puis BONNE ANNÉE + feux d'artifice ; les mains en tirent aussi (geste vers le haut = tir immédiat). La guirlande du haut

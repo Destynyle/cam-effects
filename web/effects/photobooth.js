@@ -9,7 +9,8 @@
  *   stickers  pincer (pouce + index) pour prendre un sticker ou une couleur de carte,
  *             relâcher sur la carte pour le coller (hors de la carte = supprimé),
  *             tourner la main pour le tourner ; 👍 = enregistrer le PNG
- *   enregistré  👍 = nouvelle carte
+ *   enregistré  QR code pour récupérer la carte sur un téléphone (photobooth_share.js),
+ *             👍 = nouvelle carte
  * À plusieurs : chaque visage a son accessoire (pris sur les photos) et le change
  * en maintenant 🤟 ; la première personne qui fait un geste devient cheffe
  * d'orchestre et pilote les étapes, les gestes des autres sont ignorés (les
@@ -20,6 +21,7 @@
 
 import { rand, clamp01, approach, extendedFingers } from "./common.js";
 import { createPeople } from "./photobooth_people.js";
+import { shareCanvas } from "./photobooth_share.js";
 import {
   FORMATS, THEMES, ACCESSORIES, STICKERS, photoCount, layoutCard, renderCard, drawAccessory,
   drawEmoji, drawRing, bubble, heart, roundRect, ROUND,
@@ -28,6 +30,7 @@ import {
 const HOLD_S = 1.1;          // geste à maintenir pour valider
 const COUNTDOWN_S = 3;       // compte à rebours par photo
 const SHOW_S = 0.9;          // pause pour voir la photo prise
+const SHARE_MS = 120000;     // une carte reste partagée 2 min après être passé à la suivante
 const PINCH_ON = 0.33, PINCH_OFF = 0.5;   // pouce-index / taille de main (hystérésis)
 const GESTURE_MIN = 0.6;     // score minimal du modèle de gestes
 
@@ -106,7 +109,7 @@ export default {
   help: "Montre <b>1 à 6 doigts</b> pour choisir la carte, 🤟 pour changer ton accessoire de tête, 👍 pour lancer les photos.<br>" +
         "À plusieurs : chacun son accessoire, et la première personne qui fait un geste pilote les étapes.<br>" +
         "Pendant le compte à rebours, fais les gestes que tu veux. Ensuite : N doigts = refaire la photo N, 👍 = stickers " +
-        "(pince 🤏 pour en prendre un, relâche sur la carte), 👍 = enregistrer. Clavier : 1-6, espace, A, T, D, Z, R.",
+        "(pince 🤏 pour en prendre un, relâche sur la carte), 👍 = enregistrer, puis scanne le QR code avec ton téléphone. Clavier : 1-6, espace, A, T, D, Z, R.",
   needs: { gestures: true, face: true },
 
   create() {
@@ -125,6 +128,8 @@ export default {
 
     function reset() {
       const keep = st ? { format: st.format, theme: st.theme } : { format: 2, theme: 0 };
+      const old = st?.share;
+      if (old) setTimeout(() => old.close(), SHARE_MS);   // laisse finir les téléchargements en cours
       people.release();   // nouvelle carte : le prochain geste désigne le chef
       st = {
         ...keep,
@@ -138,6 +143,7 @@ export default {
         grabs: [],            // par main : { pinched, held, cursor, angle }
         stageAt: 0,
         holdInfo: null,
+        share: null,          // partage par QR code de la carte enregistrée
       };
     }
     reset();
@@ -180,6 +186,7 @@ export default {
 
     function save(t) {
       downloadCard();
+      st.share = shareCanvas(card);
       go("saved", t);
       blip(784, 0.1); setTimeout(() => blip(1047, 0.15), 110);
       for (let i = 0; i < 40; i++) floaters.push({ kind: "heart", x: rand(0, 1), y: 1.05, v: rand(0.15, 0.35), s: rand(8, 20), ph: rand(0, 6), life: 1 });
@@ -456,6 +463,27 @@ export default {
       }
     }
 
+    // QR code dans la zone, avec son état en dessous
+    function drawShare(ctx, area, u) {
+      const { state, qr, sent } = st.share, size = Math.min(area.w, area.h * 0.8);
+      const cx = area.x + area.w / 2, cy = area.y + area.h * 0.42;
+      if (state === "ready") {
+        const k = Math.max(1, Math.floor(size / qr.width)), s = qr.width * k;   // modules entiers : QR net
+        const x = Math.round(cx - s / 2), y = Math.round(cy - s / 2);
+        ctx.save();
+        ctx.fillStyle = "#fff";
+        ctx.shadowColor = "rgba(120,40,90,0.35)"; ctx.shadowBlur = 14 * u;
+        roundRect(ctx, x, y, s, s, 8 * u); ctx.fill();
+        ctx.shadowBlur = 0;
+        ctx.imageSmoothingEnabled = false;
+        ctx.drawImage(qr, 4, 4, qr.width - 8, qr.height - 8, x + 4 * k, y + 4 * k, s - 8 * k, s - 8 * k);
+        ctx.restore();
+      }
+      const text = state === "loading" ? "QR code…" : state === "error" ? "QR indisponible (connexion ?)"
+        : sent ? `Reçue sur ${sent} téléphone${sent > 1 ? "s" : ""} ♡` : "📱 scanne-moi !";
+      bubble(ctx, text, cx, state === "ready" ? cy + size / 2 + 14 * u : cy, 11 * u, u);
+    }
+
     function hint(ctx, text, W, H, u) { bubble(ctx, text, W / 2, H * 0.955, 13 * u, u); }
 
     const fx = {
@@ -474,6 +502,7 @@ export default {
         if (key === " ") act("thumb", t);
         else if (/^[1-6]$/.test(key)) act(`n${key}`, t);
         else if (key === "a") people.cycleAll(t);
+        else if (st.stage === "saved" && (key === "t" || key === "z")) blip(220, 0.12);   // carte figée : c'est elle que le QR partage
         else if (key === "t") st.theme = (st.theme + 1) % THEMES.length;
         else if (key === "d") {
           if (st.stage === "setup") blip(220, 0.12);   // pas encore de photos
@@ -535,9 +564,11 @@ export default {
           hint(ctx, "🤏 pince un sticker, relâche-le sur la carte · 👍 : enregistrer", W, H, u);
         } else if (st.stage === "saved") {
           const k = clamp01((t - st.stageAt) / 0.5);
-          drawCardCentered(ctx, { x: W * 0.1, y: H * 0.15 - (1 - k) * 20 * u, w: W * 0.8, h: H * 0.7 }, u);
+          const portrait = H > W, y = H * 0.15 - (1 - k) * 20 * u;   // QR sous la carte (portrait) ou à côté
+          drawCardCentered(ctx, portrait ? { x: W * 0.1, y: H * 0.12 - (1 - k) * 20 * u, w: W * 0.8, h: H * 0.47 } : { x: W * 0.05, y, w: W * 0.5, h: H * 0.7 }, u);
+          drawShare(ctx, portrait ? { x: W * 0.1, y: H * 0.61, w: W * 0.8, h: H * 0.3 } : { x: W * 0.58, y: H * 0.17, w: W * 0.36, h: H * 0.7 }, u);
           bubble(ctx, "Enregistrée ♡", W / 2, H * 0.07, 20 * u, u, { bg: THEMES[st.theme].accent, color: "#fff" });
-          hint(ctx, "👍 : nouvelle carte · ⬇ : télécharger encore", W, H, u);
+          hint(ctx, "📱 garde cette page ouverte pendant le transfert · 👍 : nouvelle carte", W, H, u);
         }
 
         drawHoldRing(ctx, info, read.anchor, read.size, u);
