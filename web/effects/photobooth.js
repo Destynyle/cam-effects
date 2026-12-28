@@ -15,7 +15,7 @@
  * en maintenant 🤟 ; la première personne qui fait un geste devient cheffe
  * d'orchestre et pilote les étapes, les gestes des autres sont ignorés (les
  * stickers restent ouverts à tout le monde). Voir photobooth_people.js.
- * Clavier : 1-6, espace (= 👍), A accessoires, T thème, D télécharger, Z annuler un sticker, R recommencer.
+ * Clavier : 1-6, espace (= 👍), A accessoires, T thème, D télécharger, Q QR code, Z annuler un sticker, R recommencer.
  * Briques graphiques : photobooth_fx.js.
  */
 
@@ -109,7 +109,7 @@ export default {
   help: "Montre <b>1 à 6 doigts</b> pour choisir la carte, 🤟 pour changer ton accessoire de tête, 👍 pour lancer les photos.<br>" +
         "À plusieurs : chacun son accessoire, et la première personne qui fait un geste pilote les étapes.<br>" +
         "Pendant le compte à rebours, fais les gestes que tu veux. Ensuite : N doigts = refaire la photo N, 👍 = stickers " +
-        "(pince 🤏 pour en prendre un, relâche sur la carte), 👍 = enregistrer, puis scanne le QR code avec ton téléphone. Clavier : 1-6, espace, A, T, D, Z, R.",
+        "(pince 🤏 pour en prendre un, relâche sur la carte), 👍 = enregistrer, puis scanne le QR code avec ton téléphone. Clavier : 1-6, espace, A, T, D, Q, Z, R.",
   needs: { gestures: true, face: true },
 
   create() {
@@ -492,16 +492,21 @@ export default {
         { id: "theme", label: "🎨 couleur", title: "Couleur de la carte (T)" },
         { id: "go", label: "👍", title: "Étape suivante (espace)" },
         { id: "download", label: "⬇ télécharger", title: "Télécharger la photocard (D)" },
+        { id: "qr", label: "📱 QR", title: "Enregistrer la carte et afficher son QR code (Q)" },
         { id: "undo", label: "↶ sticker", title: "Retirer le dernier sticker (Z)" },
         { id: "reset", label: "↺", title: "Recommencer (R)" },
       ],
-      onControl(id) { fx.onKey({ acc: "a", theme: "t", go: " ", download: "d", undo: "z", reset: "r" }[id]); },
+      onControl(id) { fx.onKey({ acc: "a", theme: "t", go: " ", download: "d", qr: "q", undo: "z", reset: "r" }[id]); },
       onKey(key) {
         const t = performance.now() / 1000;
         if (st.stage === "shoot") return;
         if (key === " ") act("thumb", t);
         else if (/^[1-6]$/.test(key)) act(`n${key}`, t);
         else if (key === "a") people.cycleAll(t);
+        else if (key === "q") {   // raccourci vers l'écran de fin
+          if (st.stage === "setup") blip(220, 0.12);
+          else if (st.stage !== "saved") save(t);
+        }
         else if (st.stage === "saved" && (key === "t" || key === "z")) blip(220, 0.12);   // carte figée : c'est elle que le QR partage
         else if (key === "t") st.theme = (st.theme + 1) % THEMES.length;
         else if (key === "d") {
