@@ -520,7 +520,7 @@ export default {
           hint(ctx, `1 à ${st.photos.length} doigts : refaire une photo · 🤟 : ton accessoire · 👍 : stickers`, W, H, u);
         } else if (st.stage === "stickers") {
           const lay = stickerLayout(W, H);
-          updateStickers(read.list, lay);
+          updateStickers([...infos].sort((a, b) => a.c.x - b.c.x), lay);   // toutes les mains, pas seulement le chef
           drawCardCentered(ctx, lay.cardR, u);
           drawStickerUI(ctx, lay, u, t);
           hint(ctx, "🤏 pince un sticker, relâche-le sur la carte · 👍 : enregistrer", W, H, u);
