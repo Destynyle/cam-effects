@@ -14,7 +14,7 @@
  * en maintenant 🤟 ; la première personne qui fait un geste devient cheffe
  * d'orchestre et pilote les étapes, les gestes des autres sont ignorés (les
  * stickers restent ouverts à tout le monde). Voir photobooth_people.js.
- * Clavier : 1-6, espace (= 👍), A accessoires, T thème, Z annuler un sticker, R recommencer.
+ * Clavier : 1-6, espace (= 👍), A accessoires, T thème, D télécharger, Z annuler un sticker, R recommencer.
  * Briques graphiques : photobooth_fx.js.
  */
 
@@ -106,7 +106,7 @@ export default {
   help: "Montre <b>1 à 6 doigts</b> pour choisir la carte, 🤟 pour changer ton accessoire de tête, 👍 pour lancer les photos.<br>" +
         "À plusieurs : chacun son accessoire, et la première personne qui fait un geste pilote les étapes.<br>" +
         "Pendant le compte à rebours, fais les gestes que tu veux. Ensuite : N doigts = refaire la photo N, 👍 = stickers " +
-        "(pince 🤏 pour en prendre un, relâche sur la carte), 👍 = enregistrer. Clavier : 1-6, espace, A, T, Z, R.",
+        "(pince 🤏 pour en prendre un, relâche sur la carte), 👍 = enregistrer. Clavier : 1-6, espace, A, T, D, Z, R.",
   needs: { gestures: true, face: true },
 
   create() {
@@ -173,9 +173,13 @@ export default {
       }
     }
 
-    function save(t) {
+    function downloadCard() {
       renderCard(cardCtx, layoutCard(fmt()), st.photos, st.stickers, THEMES[st.theme], { caption });
       download(card, `photobooth_${Date.now()}.png`);
+    }
+
+    function save(t) {
+      downloadCard();
       go("saved", t);
       blip(784, 0.1); setTimeout(() => blip(1047, 0.15), 110);
       for (let i = 0; i < 40; i++) floaters.push({ kind: "heart", x: rand(0, 1), y: 1.05, v: rand(0.15, 0.35), s: rand(8, 20), ph: rand(0, 6), life: 1 });
@@ -459,10 +463,11 @@ export default {
         { id: "acc", label: "🙂 accessoires", title: "Accessoire suivant pour chaque visage (A)" },
         { id: "theme", label: "🎨 couleur", title: "Couleur de la carte (T)" },
         { id: "go", label: "👍", title: "Étape suivante (espace)" },
+        { id: "download", label: "⬇ télécharger", title: "Télécharger la photocard (D)" },
         { id: "undo", label: "↶ sticker", title: "Retirer le dernier sticker (Z)" },
         { id: "reset", label: "↺", title: "Recommencer (R)" },
       ],
-      onControl(id) { fx.onKey({ acc: "a", theme: "t", go: " ", undo: "z", reset: "r" }[id]); },
+      onControl(id) { fx.onKey({ acc: "a", theme: "t", go: " ", download: "d", undo: "z", reset: "r" }[id]); },
       onKey(key) {
         const t = performance.now() / 1000;
         if (st.stage === "shoot") return;
@@ -470,6 +475,10 @@ export default {
         else if (/^[1-6]$/.test(key)) act(`n${key}`, t);
         else if (key === "a") people.cycleAll(t);
         else if (key === "t") st.theme = (st.theme + 1) % THEMES.length;
+        else if (key === "d") {
+          if (st.stage === "setup") blip(220, 0.12);   // pas encore de photos
+          else { downloadCard(); blip(784, 0.1); }
+        }
         else if (key === "z") st.stickers.pop();
         else if (key === "r") { reset(); st.stageAt = t; }
       },
@@ -528,7 +537,7 @@ export default {
           const k = clamp01((t - st.stageAt) / 0.5);
           drawCardCentered(ctx, { x: W * 0.1, y: H * 0.15 - (1 - k) * 20 * u, w: W * 0.8, h: H * 0.7 }, u);
           bubble(ctx, "Enregistrée ♡", W / 2, H * 0.07, 20 * u, u, { bg: THEMES[st.theme].accent, color: "#fff" });
-          hint(ctx, "👍 : nouvelle carte", W, H, u);
+          hint(ctx, "👍 : nouvelle carte · ⬇ : télécharger encore", W, H, u);
         }
 
         drawHoldRing(ctx, info, read.anchor, read.size, u);

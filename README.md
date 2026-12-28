@@ -77,7 +77,8 @@ Barre du bas : effet, `?` aide, ⟲ caméra avant/arrière, ● vidéo, ◉ phot
   avec 🤟, pris sur les photos). À plusieurs, la 1re personne qui fait un geste pilote les étapes (`photobooth_people.js`),
   👍 = c'est parti. Compte à rebours 3-2-1 par photo, aucun geste lu pendant les photos. Revue : N doigts = refaire la
   photo N, 👍 = stickers : pincer pour prendre un sticker ou une couleur de carte, relâcher sur la carte (ailleurs =
-  supprimé), tourner la main pour le tourner ; 👍 = PNG téléchargé. Clavier : 1-6, espace, A, T, Z, R. `?effect=photobooth`
+  supprimé), tourner la main pour le tourner ; 👍 = PNG téléchargé (ou bouton ⬇ dès que les photos sont
+  prises). Clavier : 1-6, espace, A, T, D, Z, R. `?effect=photobooth`
 - **2027** (`web/effects/new_year.js`) : « 2026 » en haut, un 6 plein et un 7 vide au-dessus des deux mains ;
   le geste « 6 7 » (mains qui montent/descendent en alternance) transvase le 6 dans le 7 et change 2026 en 2027,
   puis BONNE ANNÉE + feux d'artifice ; les mains en tirent aussi (geste vers le haut = tir immédiat). La guirlande du haut
