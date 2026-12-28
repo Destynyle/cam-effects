@@ -36,7 +36,7 @@ function loadVision() {
     FACE_CONTOURS = (mod.FaceLandmarker.FACE_LANDMARKS_CONTOURS ?? []).map((c) => [c.start, c.end]);
     const fileset = await mod.FilesetResolver.forVisionTasks(`${MP_URL}/wasm`);
     return { ...mod, fileset };
-  })();
+  })().catch((e) => { visionPromise = null; throw e; });   // échec réseau : on pourra réessayer
   return visionPromise;
 }
 

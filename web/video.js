@@ -140,7 +140,7 @@ async function renderJob(job, W, H, keepAudio) {
   frameCanvas.height = outCanvas.height = H;
   let seg = null;
 
-  const input = new Input({ source: new BlobSource(state.file), formats: ALL_FORMATS });
+  const input = new Input({ source: new BlobSource(job.file), formats: ALL_FORMATS });
   const output = new Output({ format: new Mp4OutputFormat({ fastStart: "in-memory" }), target: new BufferTarget() });
   const conversion = await Conversion.init({
     input,
@@ -165,6 +165,8 @@ async function renderJob(job, W, H, keepAudio) {
     audio: keepAudio ? {} : { discard: true },
   });
 
+  // annulé pendant le chargement des modèles : aucune conversion n'existait encore
+  if (state.cancelled) throw new Error("annulé");
   if (!conversion.isValid) {
     const why = conversion.discardedTracks.map((t) => `${t.track.type} : ${t.reason}`).join(", ");
     throw new Error(`conversion impossible (${why})`);
@@ -189,7 +191,7 @@ function setJob(job, text, progress) {
 }
 
 function fileName(job) {
-  const base = state.file.name.replace(/\.[^.]+$/, "");
+  const base = job.file.name.replace(/\.[^.]+$/, "");
   return `${base}_${job.def.id}${job.variant ? `_${job.variant.id}` : ""}.mp4`;
 }
 
@@ -212,7 +214,7 @@ async function renderAll() {
   const jobs = picks.map((p) => {
     const el = document.createElement("li");
     el.innerHTML = `<span class="name"></span><span class="state">en attente</span><span class="bar"><i></i></span>`;
-    const job = { ...p, el };
+    const job = { ...p, el, file: state.file };   // le fichier choisi peut changer pendant le rendu
     el.querySelector(".name").textContent = fileName(job);
     $("#jobs").prepend(el);
     return job;

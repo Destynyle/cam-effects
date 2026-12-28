@@ -82,7 +82,7 @@ function loadModel() {
     });
     if (off !== buf.length) throw new Error("signs_mlp.bin : taille inattendue");
     return { labels: meta.labels, mean, std, layers };
-  })();
+  })().catch((e) => { modelPromise = null; throw e; });   // échec réseau : on pourra réessayer
   return modelPromise;
 }
 
@@ -331,8 +331,11 @@ export default {
     }
 
     function updateCombo(sign, now) {
+      if (now - st.lastSignTime > COMBO_TIMEOUT) { st.combo = []; st.lastSign = null; }
+      // mains relâchées après un jutsu : le suivant peut commencer par le même signe
+      // (pas en plein combo : un Idle mal lu y doublerait le signe tenu)
+      if (sign === "Idle" && !st.combo.length) st.lastSign = null;
       if (!sign || sign === "Idle" || sign === st.lastSign) return;
-      if (now - st.lastSignTime > COMBO_TIMEOUT) st.combo = [];
       if (now - st.lastSignTime < GESTURE_DEBOUNCE) return;
 
       st.combo.push(sign);
@@ -394,7 +397,7 @@ export default {
           const r = lockHands(st.lock, hands, now, W, H);
           st.lock = r.lock;
           tracked = r.tracked;
-          if (r.fresh) { st.combo = []; st.votes = []; st.slots = [null, null]; st.lastSign = null; }
+          if (r.fresh) { st.combo = []; st.votes = []; st.slots = [null, null]; st.lastSign = null; st.snakeSince = null; }
         }
 
         // squelettes : rouge = personne suivie, gris = les autres
@@ -408,7 +411,8 @@ export default {
 
         // prédiction + vote temporel
         let shown = null, conf = 0;
-        if (model && tracked) {
+        if (!st.lock) updateCombo(null, t);   // plus de mains : le combo expire quand même
+        if (model && tracked && st.lock) {    // brève perte de suivi (< LOST_MS) : dernière position connue
           const pred = predict(model, buildFeatures(tracked, st.slots));
           conf = pred.conf;
           st.votes.push(pred.sign);
