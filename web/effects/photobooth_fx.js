@@ -203,6 +203,12 @@ function ear(ctx, x, w, h, tilt, outer, inner) {
   ctx.restore();
 }
 
+// contours du visage (indices MediaPipe) pour la barbe et les tatouages ; JAW + FOREHEAD = tour complet
+const JAW = [93, 132, 58, 172, 136, 150, 149, 176, 148, 152, 377, 400, 378, 379, 365, 397, 288, 361, 323];
+const FOREHEAD = [454, 356, 389, 251, 284, 332, 297, 338, 10, 109, 67, 103, 54, 21, 162, 127, 234];
+const BEARD_TOP = [411, 426, 391, 164, 165, 206, 187];
+const LIPS = [61, 146, 91, 181, 84, 17, 314, 405, 321, 375, 291, 409, 270, 269, 267, 0, 37, 39, 40, 185];
+
 export const ACCESSORIES = [
   { id: "none", name: "Sans accessoire", icon: "🙂", draw() {} },
   {
@@ -215,16 +221,22 @@ export const ACCESSORIES = [
   {
     id: "bunny", name: "Oreilles de lapin", icon: "🐰",
     draw(ctx, { w }) {
-      for (const s of [-1, 1]) {
-        ctx.save();
-        ctx.translate(s * w * 0.18, -w * 0.02);
-        ctx.rotate(s * 0.18);
-        ctx.fillStyle = "#fff";
-        ctx.beginPath(); ctx.ellipse(0, -w * 0.38, w * 0.11, w * 0.4, 0, 0, Math.PI * 2); ctx.fill();
-        ctx.fillStyle = "#ffb8d0";
-        ctx.beginPath(); ctx.ellipse(0, -w * 0.38, w * 0.055, w * 0.3, 0, 0, Math.PI * 2); ctx.fill();
-        ctx.restore();
+      const oval = (x, y, rx, ry, rot, color) => { ctx.fillStyle = color; ctx.beginPath(); ctx.ellipse(x, y, rx, ry, rot, 0, Math.PI * 2); ctx.fill(); };
+      // oreille droite
+      ctx.save();
+      ctx.translate(-w * 0.18, -w * 0.02);
+      ctx.rotate(-0.18);
+      oval(0, -w * 0.38, w * 0.11, w * 0.4, 0, "#fff");
+      oval(0, -w * 0.38, w * 0.055, w * 0.3, 0, "#ffb8d0");
+      ctx.restore();
+      // oreille tombante : la base monte, le bout se replie vers l'extérieur (on en voit le dos)
+      ctx.lineCap = "round";
+      for (const [lw, color] of [[0.21, "#fff"], [0.1, "#ffb8d0"]]) {
+        ctx.lineWidth = w * lw; ctx.strokeStyle = color;
+        ctx.beginPath(); ctx.moveTo(w * 0.2, -w * 0.06); ctx.quadraticCurveTo(w * 0.2, -w * 0.3, w * 0.3, -w * 0.42); ctx.stroke();
       }
+      oval(w * 0.46, -w * 0.29, w * 0.12, w * 0.27, -0.62, "#d9c9d3");   // liseré d'ombre
+      oval(w * 0.465, -w * 0.3, w * 0.115, w * 0.265, -0.62, "#fff");
     },
   },
   { id: "crown", name: "Couronne", icon: "👑", draw(ctx, { w }) { drawEmoji(ctx, "👑", 0, -w * 0.22, w * 0.55); } },
@@ -260,18 +272,200 @@ export const ACCESSORIES = [
       drawEmoji(ctx, "✨", -eyeDx * 0.9, w * 0.4, w * 0.12);
     },
   },
+  {
+    id: "party", name: "Chapeau de fête", icon: "🥳",
+    draw(ctx, { w }) {
+      const h = w * 0.62, b = w * 0.24;   // hauteur, demi-base
+      ctx.rotate(0.12);
+      ctx.beginPath(); ctx.moveTo(0, -h); ctx.lineTo(b, 0); ctx.quadraticCurveTo(0, w * 0.1, -b, 0); ctx.closePath();
+      ctx.fillStyle = "#ff8fbd"; ctx.fill();
+      ctx.save();
+      ctx.clip();
+      ctx.strokeStyle = "#ffe27a"; ctx.lineWidth = w * 0.055;
+      for (let y = -h; y < w * 0.2; y += w * 0.15) { ctx.beginPath(); ctx.moveTo(-b, y + w * 0.1); ctx.lineTo(b, y - w * 0.1); ctx.stroke(); }
+      ctx.restore();
+      ctx.fillStyle = "#fff";   // pompon
+      circle(ctx, 0, -h, w * 0.05); ctx.fill();
+      for (let i = 0; i < 7; i++) { circle(ctx, Math.cos((i / 7) * Math.PI * 2) * w * 0.055, -h + Math.sin((i / 7) * Math.PI * 2) * w * 0.055, w * 0.045); ctx.fill(); }
+    },
+  },
+  {
+    id: "wizard", name: "Chapeau de sorcier", icon: "🧙",
+    draw(ctx, { w }) {
+      ctx.fillStyle = "#6a4fd1";
+      ctx.beginPath(); ctx.moveTo(-w * 0.34, 0);
+      ctx.quadraticCurveTo(-w * 0.16, -w * 0.45, w * 0.2, -w * 0.82);   // pointe tombante
+      ctx.quadraticCurveTo(w * 0.17, -w * 0.4, w * 0.34, 0); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = "#553bb5";
+      ctx.beginPath(); ctx.ellipse(0, 0, w * 0.62, w * 0.11, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = "#ffd35c"; ctx.lineWidth = w * 0.06;
+      ctx.beginPath(); ctx.moveTo(-w * 0.31, -w * 0.08); ctx.quadraticCurveTo(0, w * 0.02, w * 0.31, -w * 0.08); ctx.stroke();
+      drawEmoji(ctx, "⭐", -w * 0.04, -w * 0.25, w * 0.15, -0.2);
+      drawEmoji(ctx, "⭐", w * 0.09, -w * 0.5, w * 0.1, 0.3);
+    },
+  },
+  {
+    id: "halo", name: "Auréole", icon: "😇",
+    draw(ctx, { w }) {
+      const ring = () => { ctx.beginPath(); ctx.ellipse(0, -w * 0.3, w * 0.32, w * 0.09, 0, 0, Math.PI * 2); ctx.stroke(); };
+      ctx.shadowColor = "#ffd34d"; ctx.shadowBlur = w * 0.12;
+      ctx.strokeStyle = "#ffd34d"; ctx.lineWidth = w * 0.06; ring();
+      ctx.shadowBlur = 0;
+      ctx.strokeStyle = "#fff6cf"; ctx.lineWidth = w * 0.022; ring();
+    },
+  },
+  {
+    id: "devil", name: "Cornes de diablotin", icon: "😈",
+    draw(ctx, { w }) {
+      for (const s of [-1, 1]) {
+        ctx.save();
+        ctx.translate(s * w * 0.27, w * 0.03);
+        ctx.scale(s, 1);
+        ctx.beginPath(); ctx.moveTo(-w * 0.09, 0);
+        ctx.quadraticCurveTo(-w * 0.02, -w * 0.2, w * 0.13, -w * 0.32);
+        ctx.quadraticCurveTo(w * 0.17, -w * 0.1, w * 0.09, w * 0.03); ctx.closePath();
+        ctx.fillStyle = "#e8365d"; ctx.fill();
+        ctx.strokeStyle = "#ff9db3"; ctx.lineWidth = w * 0.02; ctx.lineCap = "round";
+        ctx.beginPath(); ctx.moveTo(-w * 0.02, -w * 0.07); ctx.quadraticCurveTo(w * 0.02, -w * 0.17, w * 0.08, -w * 0.23); ctx.stroke();
+        ctx.restore();
+      }
+    },
+  },
+  {
+    id: "sunglasses", name: "Lunettes de soleil", icon: "😎", onEyes: true,
+    draw(ctx, { w, eyeDx }) {
+      ctx.strokeStyle = ctx.fillStyle = "#1d1a2b";
+      ctx.lineWidth = w * 0.045;
+      ctx.beginPath(); ctx.moveTo(-w * 0.48, -w * 0.06); ctx.lineTo(w * 0.48, -w * 0.06); ctx.stroke();
+      const lw = eyeDx * 0.56, lh = w * 0.25;
+      for (const s of [-1, 1]) {
+        const x = s * eyeDx * 0.36 - lw / 2, y = -w * 0.08;
+        ctx.fillStyle = "#1d1a2b";
+        ctx.beginPath(); ctx.roundRect(x, y, lw, lh, [w * 0.03, w * 0.03, w * 0.12, w * 0.12]); ctx.fill();
+        ctx.save();
+        ctx.clip();
+        ctx.strokeStyle = "rgba(255,255,255,0.35)"; ctx.lineWidth = w * 0.035;   // reflet
+        ctx.beginPath(); ctx.moveTo(x + lw * 0.2, y + lh); ctx.lineTo(x + lw * 0.6, y); ctx.stroke();
+        ctx.restore();
+      }
+    },
+  },
+  {
+    id: "moustache", name: "Moustache", icon: "🥸", at: 164,   // entre le nez et la bouche
+    draw(ctx, { w }) {
+      ctx.fillStyle = "#4a2f27";
+      for (const s of [-1, 1]) {
+        ctx.beginPath(); ctx.moveTo(0, -w * 0.045);
+        ctx.bezierCurveTo(s * w * 0.1, -w * 0.12, s * w * 0.2, w * 0.05, s * w * 0.31, -w * 0.07);
+        ctx.bezierCurveTo(s * w * 0.29, w * 0.1, s * w * 0.1, w * 0.12, 0, w * 0.03);
+        ctx.closePath(); ctx.fill();
+      }
+    },
+  },
+  {
+    id: "beard", name: "Grosse barbe", icon: "🧔",
+    draw(ctx, { w, pt }) {
+      ctx.fillStyle = "#6b3f2a";
+      const jaw = JAW.map(pt), mouth = LIPS.map(pt);
+      const trace = (pts) => { pts.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y))); ctx.closePath(); };
+      ctx.beginPath();
+      trace([...jaw, ...BEARD_TOP.map(pt)]);
+      trace(mouth);            // trou pour la bouche
+      ctx.fill("evenodd");
+      // boucles le long de la mâchoire, plus grosses vers le menton
+      jaw.forEach((p, i) => {
+        const k = Math.sin((i / (jaw.length - 1)) * Math.PI);
+        circle(ctx, p.x, p.y + k * w * 0.05, w * (0.035 + 0.075 * k)); ctx.fill();
+      });
+      ctx.strokeStyle = "#8d5a3e"; ctx.lineWidth = w * 0.014; ctx.lineCap = "round";
+      jaw.slice(3, -3).forEach((p) => { ctx.beginPath(); ctx.arc(p.x, p.y + w * 0.05, w * 0.045, 0.3, 2.6); ctx.stroke(); });
+    },
+  },
+  {
+    id: "beanie", name: "Bonnet", icon: "🧶",
+    draw(ctx, { w, pt }) {
+      ctx.translate((pt(234).x + pt(454).x) / 2, w * 0.03);   // centré entre les tempes, même de trois quarts
+      ctx.fillStyle = "#3fa796";
+      ctx.beginPath(); ctx.moveTo(-w * 0.53, 0);
+      ctx.bezierCurveTo(-w * 0.55, -w * 0.62, w * 0.55, -w * 0.62, w * 0.53, 0); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = "#fff";
+      for (let i = -3; i <= 3; i++) { heart(ctx, i * w * 0.13, -w * 0.2 + Math.abs(i) * w * 0.012, w * 0.035); ctx.fill(); }
+      ctx.fillStyle = "#2f8577";   // revers côtelé
+      roundRect(ctx, -w * 0.57, -w * 0.1, w * 1.14, w * 0.2, w * 0.07); ctx.fill();
+      ctx.strokeStyle = "#3fa796"; ctx.lineWidth = w * 0.022; ctx.lineCap = "round";
+      for (let i = -7; i <= 7; i++) { ctx.beginPath(); ctx.moveTo(i * w * 0.073, -w * 0.06); ctx.lineTo(i * w * 0.073, w * 0.06); ctx.stroke(); }
+      ctx.fillStyle = "#fff";      // pompon
+      circle(ctx, 0, -w * 0.52, w * 0.1); ctx.fill();
+      for (let i = 0; i < 10; i++) { const a = (i / 10) * Math.PI * 2; circle(ctx, Math.cos(a) * w * 0.1, -w * 0.52 + Math.sin(a) * w * 0.1, w * 0.04); ctx.fill(); }
+    },
+  },
+  {
+    id: "tattoos", name: "Tatouages", icon: "🖋️",
+    draw(ctx, { w, pt }) {
+      // rien ne dépasse du visage quand on tourne la tête
+      ctx.beginPath(); for (const i of [...JAW, ...FOREHEAD]) { const p = pt(i); ctx.lineTo(p.x, p.y); } ctx.clip();
+      ctx.fillStyle = ctx.strokeStyle = "rgba(28,34,58,0.82)";   // encre : la peau transparaît
+      ctx.lineCap = "round";
+      const at = (i, rot, fn) => { const p = pt(i); ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(rot); fn(); ctx.restore(); };
+      // barbelé sur le front
+      at(151, 0, () => {
+        ctx.lineWidth = w * 0.013;
+        for (const s of [-1, 1]) {
+          ctx.beginPath();
+          for (let i = -20; i <= 20; i++) ctx.lineTo(i * w * 0.013, s * Math.sin(i * 0.63) * w * 0.012);
+          ctx.stroke();
+        }
+        for (let i = -2; i <= 2; i++) for (const s of [-1, 1]) {
+          ctx.beginPath(); ctx.moveTo(i * w * 0.11 - s * w * 0.02, -w * 0.035); ctx.lineTo(i * w * 0.11 + s * w * 0.02, w * 0.035); ctx.stroke();
+        }
+      });
+      // larme sous un œil
+      at(230, 0, () => {
+        ctx.beginPath(); ctx.moveTo(0, w * 0.02);
+        ctx.bezierCurveTo(w * 0.05, w * 0.09, w * 0.025, w * 0.115, 0, w * 0.115);
+        ctx.bezierCurveTo(-w * 0.025, w * 0.115, -w * 0.05, w * 0.09, 0, w * 0.02); ctx.fill();
+      });
+      // cœur « MAMAN » sur une joue
+      at(425, -0.12, () => {
+        heart(ctx, 0, 0, w * 0.1);
+        ctx.lineWidth = w * 0.014; ctx.stroke();
+        ctx.font = ROUND(w * 0.042); ctx.textAlign = "center"; ctx.textBaseline = "middle";
+        ctx.fillText("MAMAN", 0, -w * 0.012);
+      });
+      // éclair sur l'autre joue
+      at(205, 0.15, () => {
+        ctx.beginPath();
+        for (const [x, y] of [[0.02, -0.09], [-0.045, 0.015], [-0.005, 0.015], [-0.025, 0.09], [0.045, -0.02], [0.005, -0.02]]) ctx.lineTo(x * w, y * w);
+        ctx.closePath(); ctx.fill();
+      });
+    },
+  },
+  {
+    id: "clown", name: "Nez de clown", icon: "🤡", at: 4,   // bout du nez
+    draw(ctx, { w }) {
+      ctx.fillStyle = "#ef2f3c"; circle(ctx, 0, 0, w * 0.12); ctx.fill();
+      ctx.fillStyle = "rgba(255,255,255,0.75)"; circle(ctx, -w * 0.04, -w * 0.045, w * 0.026); ctx.fill();
+    },
+  },
 ];
 
-// dessine l'accessoire sur un visage (px = 478 points)
+// dessine l'accessoire sur un visage (px = 478 points) ; origine : haut du front,
+// milieu des yeux (onEyes) ou un point précis du visage (at)
 export function drawAccessory(ctx, acc, px) {
   if (!px || acc.id === "none") return;
   const p = facePose(px);
   const [l, r] = p.eyes;
   const eyeDx = Math.hypot(r.x - l.x, r.y - l.y);
-  const o = acc.onEyes ? { x: (l.x + r.x) / 2, y: (l.y + r.y) / 2 } : p.top;
+  const o = acc.onEyes ? { x: (l.x + r.x) / 2, y: (l.y + r.y) / 2 } : px[acc.at] ?? p.top;
   ctx.save();
   ctx.translate(o.x, o.y);
   ctx.rotate(p.angle);
-  acc.draw(ctx, { w: p.w, eyeDx });
+  // point i du visage dans le repère de l'accessoire
+  const cos = Math.cos(p.angle), sin = Math.sin(p.angle);
+  const pt = (i) => {
+    const dx = px[i].x - o.x, dy = px[i].y - o.y;
+    return { x: dx * cos + dy * sin, y: dy * cos - dx * sin };
+  };
+  acc.draw(ctx, { w: p.w, eyeDx, pt });
   ctx.restore();
 }
