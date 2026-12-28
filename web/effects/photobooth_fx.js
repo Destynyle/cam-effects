@@ -306,8 +306,9 @@ export const ACCESSORIES = [
   },
   {
     id: "halo", name: "Auréole", icon: "😇",
-    draw(ctx, { w }) {
-      const ring = () => { ctx.beginPath(); ctx.ellipse(0, -w * 0.3, w * 0.32, w * 0.09, 0, 0, Math.PI * 2); ctx.stroke(); };
+    draw(ctx, { w, pt }) {
+      const x = (pt(234).x + pt(454).x) / 2;   // centrée entre les tempes, au-dessus des cheveux
+      const ring = () => { ctx.beginPath(); ctx.ellipse(x, -w * 0.58, w * 0.42, w * 0.12, 0, 0, Math.PI * 2); ctx.stroke(); };
       ctx.shadowColor = "#ffd34d"; ctx.shadowBlur = w * 0.12;
       ctx.strokeStyle = "#ffd34d"; ctx.lineWidth = w * 0.06; ring();
       ctx.shadowBlur = 0;
