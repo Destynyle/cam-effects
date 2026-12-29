@@ -7,7 +7,7 @@
  */
 
 const PEER_URL = "https://cdn.jsdelivr.net/npm/peerjs@1.5.5/+esm";
-const ICE_URL  = "https://cam-effects-turn.destysom01.workers.dev";   // turn-worker/
+const ICE_URL  = "https://cam-effects-turn.tytyphotobooth.workers.dev";   // turn-worker/
 const ICE_MS   = 5000;
 
 async function iceServers() {
