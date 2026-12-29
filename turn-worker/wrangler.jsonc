@@ -1,0 +1,11 @@
+{
+  // Relais TURN du QR code Photobooth. Déploiement : voir README.md
+  "name": "cam-effects-turn",
+  "main": "index.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "ratelimits": [
+    // par adresse IP ; assez large pour plusieurs téléphones sur le même Wi-Fi
+    { "name": "LIMITER", "namespace_id": "2027", "simple": { "limit": 30, "period": 60 } }
+  ]
+}

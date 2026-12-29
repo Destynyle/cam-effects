@@ -34,8 +34,9 @@
   <button id="retry" hidden>Réessayer</button>
 
   <script type="module">
-    // reçoit la photocard envoyée par effects/photobooth_share.js (même version de PeerJS)
-    const PEER_URL = "https://cdn.jsdelivr.net/npm/peerjs@1.5.5/+esm";
+    // reçoit la photocard envoyée par effects/photobooth_share.js
+    import { createPeer } from "./effects/photobooth_peer.js";
+
     const CONNECT_MS = 25000;   // connexion au photobooth
     const RECEIVE_MS = 60000;   // puis réception du PNG
 
@@ -50,7 +51,7 @@
       $("#status").textContent = msg;
       $("#retry").hidden = false;
     }
-    const lost = "Photobooth injoignable. Garde l'écran de la photo ouvert sur l'ordinateur et mets ton téléphone sur le même Wi-Fi.";
+    const lost = "Photobooth injoignable. Garde l'écran de la photo ouvert sur l'ordinateur. Si ça bloque encore, coupe ton VPN ou bloqueur de pub.";
 
     function show(png) {
       done = true;
@@ -72,8 +73,7 @@
     } else {
       timer = setTimeout(() => fail(lost), CONNECT_MS);
       try {
-        const { Peer } = await import(PEER_URL);
-        const peer = new Peer();
+        const peer = await createPeer();
         peer.on("error", (e) => {
           console.error(e);
           fail(e.type === "peer-unavailable" ? "Cette photocard n'est plus partagée : le photobooth est passé à la suivante ou a été fermé." : lost);

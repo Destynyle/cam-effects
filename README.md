@@ -81,7 +81,9 @@ Barre du bas : effet, `?` aide, ⟲ caméra avant/arrière, ● vidéo, ◉ phot
   supprimé), tourner la main pour le tourner ; 👍 = PNG téléchargé (ou bouton ⬇ dès que les photos sont
   prises), puis **QR code** (ou bouton 📱 dès que les photos sont prises) : le téléphone ouvre `web/photo.html` et reçoit la carte en direct (WebRTC via PeerJS,
   `photobooth_share.js`), sans stockage en ligne. Garder la page ouverte pendant le transfert ; la carte reste partagée
-  2 min après être passé à la suivante. En local, le QR pointe vers `localhost` : à tester depuis le site publié.
+  2 min après être passé à la suivante. Si le réseau bloque le direct, le flux chiffré passe par Cloudflare TURN,
+  dont les accès temporaires viennent d'un Worker (`turn-worker/` ; clé dans ses secrets `TURN_KEY_ID` et
+  `TURN_KEY_API_TOKEN`, déploiement : `cd turn-worker && npx wrangler deploy`). En local, le QR pointe vers `localhost` : à tester depuis le site publié.
   Clavier : 1-6, espace, A, T, D, Q, Z, R. `?effect=photobooth`
 - **2027** (`web/effects/new_year.js`) : « 2026 » en haut, un 6 plein et un 7 vide au-dessus des deux mains ;
   le geste « 6 7 » (mains qui montent/descendent en alternance) transvase le 6 dans le 7 et change 2026 en 2027,

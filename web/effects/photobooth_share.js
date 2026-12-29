@@ -3,14 +3,14 @@
  * ─────────────────────────────────────────────────
  * Le QR ouvre photo.html sur le téléphone, qui se connecte à cette page et reçoit
  * le PNG en direct (WebRTC, chiffré). La photo n'est stockée nulle part : le serveur
- * public de PeerJS met seulement les deux appareils en relation (et relaie le flux
- * chiffré si le réseau bloque la connexion directe). Il faut donc garder cette page
- * ouverte pendant le transfert.
+ * public de PeerJS met seulement les deux appareils en relation. Il faut donc garder
+ * cette page ouverte pendant le transfert. Connexion et relais : photobooth_peer.js.
  */
 
-// chargés à la demande : si le CDN tombe, le reste du Photobooth marche
-const PEER_URL = "https://cdn.jsdelivr.net/npm/peerjs@1.5.5/+esm";
-const QR_URL   = "https://cdn.jsdelivr.net/npm/qrcode-generator@2.0.4/+esm";
+import { createPeer } from "./photobooth_peer.js";
+
+// chargé à la demande : si le CDN tombe, le reste du Photobooth marche
+const QR_URL = "https://cdn.jsdelivr.net/npm/qrcode-generator@2.0.4/+esm";
 
 const RETRY_MS = 3000;
 
@@ -37,13 +37,13 @@ export function shareCanvas(canvas) {
     canvas.toBlob((b) => (b ? resolve(b.arrayBuffer()) : reject(new Error("PNG impossible"))), "image/png"));
 
   (async () => {
-    const [data, { Peer }, { default: qrcode }] = await Promise.all([png, import(PEER_URL), import(QR_URL)]);
-    if (closed) return;
+    const [data, { default: qrcode }] = await Promise.all([png, import(QR_URL)]);
     // identifiant impossible à deviner : seul qui voit le QR peut demander la photo
     const id = [...crypto.getRandomValues(new Uint8Array(16))].map((v) => v.toString(16).padStart(2, "0")).join("");
     // dans le # de l'adresse : jamais transmis au serveur du site
     share.qr = qrCanvas(qrcode, new URL(`../photo.html#${id}`, import.meta.url).href);
-    peer = new Peer(id);
+    peer = await createPeer(id);
+    if (closed) { peer.destroy(); return; }
     peer.on("open", () => { share.state = "ready"; });
     peer.on("connection", (conn) => {
       conn.on("open", () => conn.send(data));

@@ -20,3 +20,7 @@ narutohandsigns/
 # Données extraites de vidéos tierces (usage local uniquement)
 /data/*.csv
 !/data/*.labels.csv
+
+# Cloudflare (local)
+.wrangler/
+.dev.vars*
